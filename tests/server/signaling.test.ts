@@ -156,6 +156,19 @@ describe('authenticated room-scoped WebSocket signaling', () => {
     expect(() => state.store.authenticate(state.guest.capability)).toThrow();
   });
 
+  it('closes a signaling connection when automatic pongs cannot drain', async () => {
+    const state = await setup(), client = await state.connect();
+    const pong = once(client.ws, 'pong');
+    client.ws.ping('probe');
+    expect((await pong)[0].toString()).toBe('probe');
+    vi.spyOn(WebSocket.prototype, 'pong').mockImplementation(() => {});
+    let closeCode: number | undefined;
+    client.ws.once('close', code => { closeCode = code; });
+    for (let i = 0; i < 128; i++) client.ws.ping('blocked');
+    await vi.waitFor(() => expect(closeCode).toBe(1006), { timeout: 2000 });
+    expect(state.signal.counts.sockets).toBe(0);
+  }, 10_000);
+
   it('bounds unauthenticated lifetimes and candidate traffic, including explicit backpressure', async () => {
     const state = await setup(), anonymous = await state.connect();
     state.tick(SIGNAL_LIMITS.authMs);
