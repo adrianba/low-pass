@@ -81,7 +81,7 @@ host. Local ARM64 results do not establish AMD64 image acceptance.
 
 ## Run locally
 
-Use Node.js 24 LTS and npm:
+Use Node.js 26 and npm:
 
 ```sh
 npm ci
@@ -100,7 +100,7 @@ audio. Failed essential assets or a lost graphics context display a reload scree
 
 ### Node application server
 
-The Node 24 server serves the production build. Fully loaded single-player play
+The Node 26 server serves the production build. Fully loaded single-player play
 remains client-side, and the build also works with other static hosts. Multiplayer
 endpoints support opt-in private rooms, authenticated signaling and temporary
 TURN credentials. With healthy room, signaling and TURN configuration, the normal
@@ -1242,7 +1242,7 @@ docker compose up --build
 ```
 
 Open <http://localhost:8080>. `docker compose down` stops this deployment.
-The multi-stage image runs one unprivileged Node 24 process as PID 1, serving
+The multi-stage image runs one unprivileged Node 26 process as PID 1, serving
 assets with Express 5 and compression. There is no Nginx, s6 or internal proxy.
 Multiplayer is still disabled. It needs no GPU, database, secrets, or persistent
 server volume. The client performs all rendering, simulation, and audio.

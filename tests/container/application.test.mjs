@@ -102,7 +102,7 @@ test('hardened Node PID 1 image preserves static HTTP, readiness, notices and so
   assert.equal(state.HostConfig.ReadonlyRootfs, true);
   assert.deepEqual(state.HostConfig.CapDrop, ['ALL']);
   assert.deepEqual(Object.keys(state.Config.ExposedPorts), ['8080/tcp']);
-  assert.match(await docker('exec', container.id, 'node', '--version'), /^v24\./);
+  assert.match(await docker('exec', container.id, 'node', '--version'), /^v26\./);
   const mounts = await docker('exec', container.id, 'cat', '/proc/mounts');
   assert.match(mounts, /tmpfs \/tmp tmpfs [^\n]*noexec/);
   await assertNodePid1(container.id);
