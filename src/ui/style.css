@@ -173,3 +173,39 @@ footer { position: absolute; bottom: 24px; left: 42px; right: 42px; display: fle
   #match-exit { right: 12px; font-size: 9px; }
   #match-message { left: 6%; width: 88%; }
 }
+.touch-release, .touch-radio, .touch-instructions { display: none; }
+@media (any-pointer: coarse) {
+  .touch-instructions { display: block; }
+  .touch-release {
+    display: block; position: absolute; right: max(24px, env(safe-area-inset-right));
+    bottom: max(48px, env(safe-area-inset-bottom)); z-index: 2; min-width: 100px; min-height: 64px;
+    padding: 12px; border: 2px solid #def787; border-radius: 12px; background: #142a29e8;
+    color: #efffba; font: bold 13px Consolas, monospace; letter-spacing: .08em;
+    pointer-events: auto; touch-action: none; user-select: none;
+  }
+  .touch-release:active, .touch-radio:active { background: #d5e698; color: #192620; }
+  #app[data-ready="true"] #touch-release { box-shadow: 0 0 18px #d5e69880; }
+  .pause-button, .assist-button { min-height: 44px; }
+  .assist-button { padding: 10px; left: 14px; }
+  #app[data-ready="true"] #release-hint, #match-release[data-touch-ready="true"] { font-size: 0; }
+  #app[data-ready="true"] #release-hint::after, #match-release[data-touch-ready="true"]::after {
+    content: "TAP RELEASE"; font-size: 17px;
+  }
+  #match-radio { width: 170px; }
+  #multiplayer-app:has(#match-instruments:not([hidden])) #match-radio { left: 14px; right: auto; bottom: 120px; }
+  #multiplayer-app:has(.multiplayer-setup:not([hidden])) .multiplayer-setup { max-height: max(100px, calc(87vh - 210px)); }
+  .touch-radio { display: block; width: 100%; min-height: 44px; margin: 6px 0; background: #31473d;
+    color: #efffba; font: bold 11px Consolas, monospace; touch-action: none; user-select: none; }
+  #match-touch-release { bottom: max(70px, env(safe-area-inset-bottom)); }
+  #match-exit { bottom: 12px; min-height: 44px; }
+  #match-pause { bottom: 12px; }
+  #match-assistance-toggle { bottom: 65px; }
+  #app[data-multiplayer="true"] .notification { bottom: 160px; }
+}
+@media (any-pointer: coarse) and (max-width: 800px) {
+  .release-panel { bottom: 125px; min-width: 0; width: min(320px, 70vw); }
+  .release-panel strong { font-size: 17px; }
+  .flight-tape { top: 43%; font-size: 10px; gap: 8px; }
+  footer { bottom: 12px; }
+  #match-instruments .release-panel { bottom: 150px; width: min(350px, 70vw); }
+}

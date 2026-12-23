@@ -79,7 +79,7 @@ test(connectionOnly ? 'application shows the selected connection through flight 
   }
   const guestBrowser = await browser.browserType().launch({ channel: info.project.name === 'edge' ? 'msedge' : 'chromium' });
   const contexts = await Promise.all([browser.newContext({ viewport: { width: 840, height: 732 }, deviceScaleFactor: 0.25 }),
-    guestBrowser.newContext({ viewport: { width: 840, height: 732 }, deviceScaleFactor: 0.25 })]);
+    guestBrowser.newContext({ viewport: { width: 840, height: 732 }, deviceScaleFactor: 0.25, hasTouch: terrain === 'green-valley' })]);
   expect(await authenticateTestHost(contexts[0]!, server)).toBe(true);
   const pages = await Promise.all(contexts.map(context => context.newPage()));
   const errors: string[] = [];
@@ -256,6 +256,7 @@ test(connectionOnly ? 'application shows the selected connection through flight 
     for (const page of pages) {
       const connect = page.getByRole('button', { name: 'CONNECT LOBBY', exact: true });
       await expect(connect).toBeEnabled();
+      await connect.scrollIntoViewIfNeeded();
       await expect(connect).toBeInViewport({ ratio: 1 });
       await page.locator('#match-route').selectOption(route);
       await connect.click();
@@ -354,9 +355,13 @@ test(connectionOnly ? 'application shows the selected connection through flight 
       }, { timeout: 20_000 }).toBe('SPACE TO RELEASE');
       if (terrain === 'green-valley' && page === guest) await expect(page.locator('#match-reticle')).toBeVisible();
       else await expect(page.locator('#match-reticle')).toBeHidden();
-      await page.keyboard.down('Space');
-      await page.keyboard.down('Space');
-      await page.keyboard.up('Space');
+      if (terrain === 'green-valley' && page === guest) {
+        await page.getByRole('button', { name: 'Release bomb' }).tap();
+      } else {
+        await page.keyboard.down('Space');
+        await page.keyboard.down('Space');
+        await page.keyboard.up('Space');
+      }
       await expect(page.locator('#match-release')).toHaveText('BOMB IN FLIGHT');
       await expect(page.locator('#match-input')).toHaveText('');
       await expect(page.locator('#match-reticle')).toBeHidden();

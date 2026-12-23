@@ -184,3 +184,56 @@ test('malformed local data warns without blocking play', async ({ page }) => {
   await page.getByRole('button', { name: 'BEGIN FLIGHT' }).click();
   await expect(page.locator('#app')).toHaveAttribute('data-screen', 'playing');
 });
+
+test('keyboard controls remain available without touch controls', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#start').click();
+  await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+  await expect(page.locator('#touch-release')).toBeHidden();
+  await page.keyboard.press('KeyA');
+  await expect(page.locator('#assist-label')).toHaveText('IMPACT ASSIST: OFF');
+  await page.keyboard.press('Space');
+  await expect(page.locator('#flight-status')).toContainText('BOMB AWAY');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#app')).toHaveAttribute('data-screen', 'paused');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#app')).toHaveAttribute('data-screen', 'playing');
+});
+
+test.describe('touch controls', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test('plays, pauses and resumes with touch without repeating a held release', async ({ page, context }, info) => {
+    test.setTimeout(180_000);
+    await page.goto('/');
+    await expect(page.locator('#app')).toHaveAttribute('data-screen', 'menu');
+    await expect(page.locator('.touch-instructions')).toBeVisible();
+    await page.locator('#start').tap();
+    await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+    const release = page.getByRole('button', { name: 'Release bomb' });
+    await expect(release).toBeVisible();
+    await expect(release).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Pause flight' })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath('touch-portrait.png') });
+    const box = (await release.boundingBox())!;
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+    await expect(page.locator('#flight-status')).toContainText('BOMB AWAY');
+    await expect(page.locator('#result')).toContainText(/ON TARGET|PRECISION HIT|MISS/, { timeout: 45_000 });
+    await expect(page.locator('#app')).toHaveAttribute('data-encounter', '2', { timeout: 90_000 });
+    await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(page.locator('#app')).toHaveAttribute('data-ready', 'true');
+    await page.getByRole('button', { name: 'Pause flight' }).tap();
+    await expect(page.locator('#app')).toHaveAttribute('data-screen', 'paused');
+    await expect(release).toBeHidden();
+    await page.getByRole('button', { name: 'RESUME FLIGHT' }).tap();
+    await expect(page.locator('#app')).toHaveAttribute('data-screen', 'playing');
+    await release.tap();
+    await expect(page.locator('#flight-status')).toContainText('BOMB AWAY');
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(release).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole('button', { name: 'Pause flight' })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: info.outputPath('touch-landscape.png') });
+  });
+});

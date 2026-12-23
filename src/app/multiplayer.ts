@@ -26,6 +26,7 @@ import { MultiplayerAudio } from '../audio/multiplayer.js';
 import { Radio } from '../audio/radio.js';
 import type { RoomSession } from '../network/room-session.js';
 import { ConnectionStatus } from '../ui/connection-status.js';
+import { bindPress } from '../input/press.js';
 
 interface ConnectionScope { session: RoomSession; roomId: string; participantId: string; abort: AbortController }
 
@@ -106,6 +107,7 @@ export class MultiplayerApp {
           <span id="match-input" role="status"></span><span id="match-assistance"></span><span id="match-phase" role="status"></span></div>
         <button id="match-assistance-toggle" class="pause-button">TOGGLE ASSIST / A</button>
         <button id="match-pause" class="pause-button">PAUSE MATCH / ESC</button>
+        <button id="match-touch-release" class="touch-release" aria-label="Release bomb">RELEASE</button>
       </div>
       <div id="match-pause-card" class="panel" aria-label="Shared pause" hidden>
         <h2>SHARED PAUSE</h2>
@@ -127,6 +129,7 @@ export class MultiplayerApp {
       </div>
       <div id="match-radio" role="group" aria-label="Private radio">
         <span id="match-radio-status" role="status">Radio: connect to use M push-to-talk</span>
+        <button id="match-touch-radio" class="touch-radio">HOLD TO TALK</button>
         <details><summary>RADIO RECEIVE SETTINGS</summary>
           <label>Mute received radio <input id="match-radio-muted" type="checkbox"></label>
           <label>Received radio volume <input id="match-radio-volume" type="range" min="0" max="100"></label>
@@ -152,6 +155,10 @@ export class MultiplayerApp {
     this.get('#match-connect-button').onclick = () => { void this.connect(); };
     this.get('#match-exit').onclick = () => { void this.close(); };
     this.get('#match-pause').onclick = () => this.pause();
+    const release = this.get<HTMLButtonElement>('#match-touch-release');
+    bindPress(release, pressed => { if (pressed) this.release(); });
+    release.onclick = event => { if (event.detail === 0) this.release(); };
+    bindPress(this.get<HTMLButtonElement>('#match-touch-radio'), pressed => this.transmitRadio(pressed));
     this.get('#match-assistance-toggle').onclick = () => this.toggleAssistance();
     this.get('#match-ready').onclick = () => {
       void this.audio.unlock();
@@ -430,10 +437,13 @@ export class MultiplayerApp {
       this.text('#match-release', match.phase === 'over' && display
         ? display.winner === 'draw' ? 'MATCH DRAW' : `PLAYER ${Number(display.winner) + 1} WINS`
         : ['held', 'pausing', 'paused', 'countdown'].includes(match.phase) ? 'MATCH PAUSED' : display ? matchReleaseStatus(display) : 'STAND BY');
+      this.get('#match-release').dataset.touchReady = String(match.phase === 'playing' && !!display &&
+        matchReleaseStatus(display) === 'SPACE TO RELEASE');
       this.text('#match-assistance', display ? display.players[display.localSlot].assistance ? 'YOUR IMPACT ASSIST: ON' : 'YOUR IMPACT ASSIST: OFF' : '');
       this.get<HTMLButtonElement>('#match-assistance-toggle').disabled = !match.assistanceState.canChange;
       this.text('#match-assistance-toggle', match.assistanceState.pending ? 'ASSIST CHANGE PENDING' : 'TOGGLE ASSIST / A');
       this.get('#match-assistance-toggle').hidden = match.phase !== 'playing' || !!display?.players[display.localSlot].eliminated;
+      this.get('#match-touch-release').hidden = match.phase !== 'playing' || !display || display.players[display.localSlot].eliminated;
       this.text('#match-input', match.inputIssue ?? '');
       this.text('#match-speed', frame ? `SPD ${Math.round(speedOf(frame.aircraft[frame.viewedSlot].pose))}` : '');
       this.text('#match-pass', frame ? `${TERRAIN_THEMES[frame.terrain].label} / PASS ${frame.targets.at(-1)!.id}` : '');

@@ -7,6 +7,7 @@ import type { Settings, Score } from '../storage/records';
 import type { FinalePhase } from '../game/missile';
 import { isTerrainTheme, TERRAIN_THEMES } from '../config/terrain';
 import { speedOf } from '../simulation/flight-track';
+import { bindPress } from '../input/press';
 
 const landscapes = {
   'green-valley': '<path fill="#759e89" d="M0 33 35 9 56 23 92 4 120 29V44H0Z"/><path fill="#345f56" d="M0 18 48 35 75 30 120 15V44H0Z"/><path fill="#b2cd79" d="M0 30Q32 28 86 44H0Z"/>',
@@ -16,7 +17,7 @@ const landscapes = {
 
 export type Screen = 'loading' | 'menu' | 'playing' | 'ending' | 'paused' | 'over' | 'error';
 export interface Actions {
-  start(daily: boolean): void; pause(): void; resume(): void; menu(): void;
+  start(daily: boolean): void; pause(): void; resume(): void; menu(): void; release(): void;
   settings(settings: Settings): boolean;
   multiplayer?(): void;
 }
@@ -51,6 +52,7 @@ export class UI {
         <div id="retry-actions" class="actions" hidden><button id="retry" class="primary">RELOAD GAME</button></div>
         <div id="instructions" class="instructions" hidden>
           <p><kbd>SPACE</kbd> Release bomb &nbsp; <kbd>A</kbd> Impact assist &nbsp; <kbd>ESC</kbd> Pause</p>
+          <p class="touch-instructions">Touch: use RELEASE, IMPACT ASSIST and PAUSE during flight.</p>
         </div>
         <details id="settings"><summary>FLIGHT SETTINGS <span>+</span></summary>
           <div class="settings-body">
@@ -78,6 +80,7 @@ export class UI {
         <div class="result" role="status" aria-live="polite"><div id="result"></div><small id="timing"></small></div>
         <div class="release-panel"><span id="flight-status" role="status">CRUISING / FINDING TARGET</span><strong id="release-hint">STAND BY</strong><span id="aim-readout">IMPACT ASSIST ON</span></div>
         <button id="assist-toggle" class="assist-button"><span id="assist-label">IMPACT ASSIST: ON</span> <kbd>A</kbd></button>
+        <button id="touch-release" class="touch-release" aria-label="Release bomb">RELEASE</button>
       </section>
       <div id="notification" class="notification" role="alert" hidden></div>
       <footer><span>KESTREL F/B-01 <span class="separator">/</span> <span id="range-name"></span></span><span id="footer-note">BROWSER FLIGHT EXPERIMENT</span></footer>
@@ -99,6 +102,9 @@ export class UI {
       button.onclick = actions.multiplayer; this.get('#start-actions').append(button);
     }
     this.get('#pause').onclick = actions.pause;
+    const release = this.get<HTMLButtonElement>('#touch-release');
+    bindPress(release, pressed => { if (pressed) actions.release(); });
+    release.onclick = event => { if (event.detail === 0) actions.release(); };
     this.get('#resume').onclick = actions.resume;
     this.get('#quit').onclick = actions.menu;
     this.get('#retry').onclick = () => location.reload();
@@ -264,6 +270,7 @@ export class UI {
       reticle.classList.toggle('on-target', predictedScore > 0);
     }
     this.get('#assist-toggle').hidden = this.screen === 'ending';
+    this.get('#touch-release').hidden = this.screen !== 'playing';
     this.text('#assist-label', `IMPACT ASSIST: ${this.settings.assist ? 'ON' : 'OFF'}`);
     const result = this.get('#result');
     const resultId = String(run.result?.id ?? '');

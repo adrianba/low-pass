@@ -1194,6 +1194,12 @@ npx playwright test --project=chromium tests/e2e/combat-preview.spec.ts
 | A | Toggle the predicted-impact marker |
 | Menu controls | Terrain, graphics quality, sound, volume, records, credits |
 
+On touch-capable devices, tap **RELEASE** to drop when the target is ready.
+Use **PAUSE** and **IMPACT ASSIST** on screen; menus and settings are touch
+accessible. In private flights, hold **HOLD TO TALK** to transmit on the radio.
+Keyboard controls remain available. Private flights require a viewport aspect
+ratio between 0.75 and 2; rotate a narrow phone to landscape if needed.
+
 ### Daily flights and private duels
 
 **Begin Flight** draws a fresh solo route. **Daily Flight** uses the UTC date

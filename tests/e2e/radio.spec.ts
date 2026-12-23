@@ -174,7 +174,7 @@ test('application radio uses M with lobby controls focused and stops on key rele
   const otherBrowser = await playwright.chromium.launch({
     channel: info.project.name === 'edge' ? 'msedge' : 'chromium', args: mediaArgs,
   });
-  const contexts = await Promise.all([browser.newContext({ viewport: { width: 840, height: 732 }, deviceScaleFactor: 0.25 }),
+  const contexts = await Promise.all([browser.newContext({ viewport: { width: 840, height: 732 }, deviceScaleFactor: 0.25, hasTouch: true }),
     otherBrowser.newContext({ viewport: { width: 840, height: 732 }, deviceScaleFactor: 0.25 })]);
   expect(await authenticateTestHost(contexts[0]!, server)).toBe(true);
   const pages = await Promise.all(contexts.map(context => context.newPage()));
@@ -226,6 +226,16 @@ test('application radio uses M with lobby controls focused and stops on key rele
       });
       await sender!.keyboard.up('m');
     }
+    const talk = h.locator('#match-touch-radio');
+    await expect(talk).toBeVisible();
+    const box = (await talk.boundingBox())!;
+    const cdp = await contexts[0]!.newCDPSession(h);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+    await expect(h.locator('#match-radio-status')).toContainText('transmitting');
+    await expect.poll(() => g.evaluate(() => window.radioOutputPower())).toBeGreaterThan(0.001);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] });
+    await expect(h.locator('#match-radio-status')).toHaveText('Radio: hold M to transmit');
+    await expect.poll(() => g.evaluate(() => window.radioOutputPower())).toBeLessThan(0.0001);
     for (const page of pages) {
       await page.locator('#match-exit').click();
       expect(await page.evaluate(() => window.radioCaptureStates())).toEqual(['ended']);

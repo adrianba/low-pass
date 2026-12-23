@@ -130,6 +130,7 @@ ui = new UI(settings, {
     void audio.start();
   },
   pause,
+  release() { if (screen === 'playing' && !multiplayer) run.release(); },
   resume() {
     if (screen !== 'paused') return;
     if (pausedFrom === 'playing') run.status = 'running';
