@@ -78,6 +78,26 @@ test('host signs in through the OIDC callback and can sign out without changing 
   } finally { await context.close(); await server.close(); }
 });
 
+test('signing out of an open room clears its invitation and closes it', async ({ browser }) => {
+  const server = await roomService({ roomControls: true });
+  const context = await browser.newContext(), page = await context.newPage();
+  try {
+    await load(page, server);
+    await page.getByRole('button', { name: 'CREATE ROOM', exact: true }).click();
+    const invitation = page.getByLabel('Room invitation', { exact: true });
+    const link = page.getByLabel('Room join link');
+    await expect(invitation).not.toHaveValue('');
+    await expect(link).not.toHaveValue('');
+    await page.getByRole('button', { name: 'SIGN OUT', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'SIGN IN WITH MICROSOFT', exact: true })).toBeVisible();
+    await expect(page.locator('#host-room')).toBeHidden();
+    await expect(invitation).toHaveValue('');
+    await expect(link).toHaveValue('');
+    expect(server.service.rooms!.store.counts.rooms).toBe(0);
+    expect(await (await page.request.get(server.origin + '/api/auth/session')).json()).toEqual({ authenticated: false });
+  } finally { await context.close(); await server.close(); }
+});
+
 for (const height of [720, 600]) {
   test(`both players can see CONNECT LOBBY immediately after admission at ${height}px height`, async ({ browser }, info) => {
     const server = await previewService();

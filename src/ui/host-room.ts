@@ -8,6 +8,7 @@ export class HostRoomPanel {
   private readonly auth = new HostAuthClient();
   private email: string | null = null;
   private authError: string | null = null;
+  private signingOut = false;
   private gameInProgress = false;
   private roomOpen = false;
   private activityRequest: Promise<void> | null = null;
@@ -64,6 +65,7 @@ export class HostRoomPanel {
     }, 30_000);
     this.get<HTMLFormElement>('#host-create').onsubmit = event => {
       event.preventDefault();
+      if (this.signingOut) return;
       void this.session.create().then(() => {
         if (this.session.state.error) void this.refreshAuth();
         if (!this.disposed) this.get(this.session.state.invitation ? '#host-invitation' : '#host-submit').focus();
@@ -118,20 +120,27 @@ export class HostRoomPanel {
     this.render();
   }
   private async signOut(): Promise<void> {
+    if (this.signingOut) return;
+    this.signingOut = true;
     try {
+      await this.session.leave();
       await this.auth.logout();
       this.email = null; this.authError = null;
     } catch (error) {
       if (!(error instanceof HostAuthClientError)) throw error;
       this.authError = error.message;
+    } finally {
+      this.signingOut = false;
+      this.render();
+      if (!this.disposed) this.get(this.email ? '#host-sign-out' : '#host-sign-in').focus();
     }
-    this.render();
   }
   private readonly keydown = (event: KeyboardEvent) => {
     if (event.code === 'Escape' && !event.repeat && !event.defaultPrevented &&
       this.root.isConnected && this.root.getClientRects().length) { event.preventDefault(); void this.cancel(); }
   };
   private async cancel() {
+    if (this.signingOut) return;
     this.text('#host-copy-status', '');
     await this.session.leave();
     if (!this.disposed) this.get(this.email ? '#host-submit' : '#host-sign-in').focus();
@@ -142,16 +151,18 @@ export class HostRoomPanel {
     if (this.email) void this.refreshActivity();
   }
   private refreshActivity(): Promise<void> {
-    if (!this.email) return Promise.resolve();
+    if (!this.email || this.signingOut) return Promise.resolve();
     if (this.activityRequest) {
       this.activityQueued = true;
       return this.activityRequest;
     }
     const request = this.auth.refreshActivity().then(() => {
+      if (!this.email || this.signingOut) return;
       this.authError = null;
       this.render();
     }).catch(error => {
       if (!(error instanceof HostAuthClientError)) throw error;
+      if (!this.email || this.signingOut) return;
       this.authError = error.message;
       this.render();
     }).finally(() => {
@@ -191,8 +202,8 @@ export class HostRoomPanel {
     this.get<HTMLButtonElement>('#host-sign-in').disabled = state.busy || state.availability !== 'available';
     this.text('#host-email', signedIn ? `Signed in as ${this.email}.` : '');
     this.get('#host-sign-out').hidden = !signedIn;
-    this.get<HTMLButtonElement>('#host-sign-out').disabled = state.busy;
-    this.get<HTMLButtonElement>('#host-submit').disabled = state.busy || state.availability !== 'available';
+    this.get<HTMLButtonElement>('#host-sign-out').disabled = state.busy || this.signingOut;
+    this.get<HTMLButtonElement>('#host-submit').disabled = state.busy || this.signingOut || state.availability !== 'available';
     const input = this.get<HTMLInputElement>('#host-invitation');
     if (input.value !== (state.invitation ?? '')) { input.value = state.invitation ?? ''; this.text('#host-copy-status', ''); }
     this.get<HTMLButtonElement>('#host-copy').disabled = state.busy || !state.invitation;
@@ -204,7 +215,7 @@ export class HostRoomPanel {
     for (const selector of ['#host-admit', '#host-deny', '#host-refresh']) this.get<HTMLButtonElement>(selector).disabled = state.busy;
     this.get('#host-recheck').hidden = !!room || state.availability === 'available';
     this.get<HTMLButtonElement>('#host-recheck').disabled = state.busy;
-    this.get<HTMLButtonElement>('#host-cancel').disabled = state.closing;
+    this.get<HTMLButtonElement>('#host-cancel').disabled = state.closing || this.signingOut;
     this.text('#host-expiry', state.invitation && room
       ? `Invitation expires in about ${Math.ceil(room.invitationExpiresInMs / 1000)} seconds.`
       : room?.state === 'admitted' ? 'Invitations are disabled after admission.' : 'Create a new invitation to invite a friend.');
@@ -213,6 +224,7 @@ export class HostRoomPanel {
   }
   private status(state: RoomSessionState): string {
     if (state.closing) return 'Closing the room. Waiting for any outstanding request to finish.';
+    if (this.signingOut) return 'Signing out...';
     if (state.busy) return 'Contacting the private-room service...';
     if (state.room?.state === 'admitted') return 'Both players admitted. Each player can now choose CONNECT LOBBY.';
     if (state.room?.state === 'pending') return 'Player 2 is waiting for your admission.';
