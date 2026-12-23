@@ -102,10 +102,18 @@ export function planEncounter(count: number, seed: number, previous: Pose, surfa
 }
 
 export class Run {
+  static daily(terrain: TerrainTheme, now = new Date()): Run {
+    const day = now.toISOString().slice(0, 10);
+    return new Run(Number(day.replaceAll('-', '')), terrain, day);
+  }
+
   status: RunStatus = 'running';
   score = 0;
   misses = 0;
   resolved = 0;
+  streak = 0;
+  bestStreak = 0;
+  releaseTime: number | null = null;
   assisted = false;
   encounter: Encounter;
   bomb: Bomb | null = null;
@@ -113,7 +121,7 @@ export class Run {
   readonly events: Array<'release' | 'hit' | 'miss' | 'splash' | 'over' | 'target'> = [];
   readonly surface: Surface;
 
-  constructor(readonly seed = 1, readonly terrain: TerrainTheme = 'green-valley') {
+  constructor(readonly seed = 1, readonly terrain: TerrainTheme = 'green-valley', readonly dailyDate?: string) {
     this.surface = surfaceFor(terrain);
     const start = this.surface.canyon ? { x: this.surface.center(600), y: FLOOR + CRUISE_HEIGHT, z: 600 } : undefined;
     this.encounter = planEncounter(0, seed, initialPose(start), this.surface);
@@ -142,6 +150,7 @@ export class Run {
   release(): boolean {
     if (!this.ready) return false;
     this.encounter.released = true;
+    this.releaseTime = this.encounter.time;
     this.bomb = launchFrom(this.pose);
     this.events.push('release');
     return true;
@@ -153,6 +162,8 @@ export class Run {
     this.encounter.resolvedAt = this.encounter.time;
     this.score += points;
     this.resolved++;
+    this.streak = points ? this.streak + 1 : 0;
+    this.bestStreak = Math.max(this.bestStreak, this.streak);
     if (!points) this.misses++;
     this.result = { points, impact, id: this.encounter.id };
     this.events.push(points ? 'hit' : impact?.kind === 'water' ? 'splash' : 'miss');
@@ -175,6 +186,7 @@ export class Run {
     if (this.misses >= MAX_MISSES) return;
     if (this.encounter.resolvedAt !== null && this.encounter.time >= Math.max(this.encounter.canyon?.endAt ?? 7, this.encounter.resolvedAt + 3)) {
       this.encounter = planEncounter(this.resolved, this.seed, this.pose, this.surface);
+      this.releaseTime = null;
       this.result = null;
     }
   }

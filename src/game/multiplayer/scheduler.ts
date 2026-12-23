@@ -1,4 +1,5 @@
 import type { TerrainTheme } from '../../config/terrain';
+import { leadSlot } from '../../config/multiplayer';
 import { isTerrainTheme } from '../../config/terrain';
 import type { FormationPlan, FormationRequest } from '../formation/approved';
 import { planFormation } from '../formation/approved';
@@ -92,15 +93,18 @@ export class FormationScheduler {
 
   private request(sequence: number, previous?: FormationPlan): FormationRequest {
     const startAt = previous?.handoffAt ?? 0;
+    const lead = leadSlot(this.seed), wing = lead === 0 ? 1 : 0;
+    const first = previous?.attempts[lead], second = previous?.attempts[wing];
     return {
+      guestLeads: lead === 1,
       encounterId: `formation-${sequence}`, count: sequence, seed: this.seed, terrain: this.terrain, startAt,
-      previous: previous ? [
-        previous.attempts[0].track.at(startAt - previous.attempts[0].releaseAt),
-        previous.attempts[1].track.at(startAt - previous.attempts[1].releaseAt),
+      previous: first && second ? [
+        first.track.at(startAt - first.releaseAt),
+        second.track.at(startAt - second.releaseAt),
       ] : initialFormationPoses(this.terrain),
-      previousViews: previous ? [
-        previous.attempts[0].camera.at(startAt - previous.attempts[0].releaseAt),
-        previous.attempts[1].camera.at(startAt - previous.attempts[1].releaseAt),
+      previousViews: first && second ? [
+        first.camera.at(startAt - first.releaseAt),
+        second.camera.at(startAt - second.releaseAt),
       ] : [null, null],
     };
   }

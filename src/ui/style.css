@@ -26,12 +26,8 @@ h1 em { font-style: normal; color: #d5e698; }
 .primary span { float: right; font-size: 16px; margin-left: 28px; line-height: 12px; }
 .primary:hover { background: #e7f4b5; }
 .secondary { background: transparent; color: #dde4df; font-size: 11px; letter-spacing: .1em; padding: 12px; }
-.key-note { font: 8px Consolas, monospace; color: #aab9bd; letter-spacing: .1em; }
-.instructions { margin-bottom: 26px; }
-.instructions > div { display: flex; gap: 16px; align-items: baseline; margin: 14px 0; }
-.instruction-index { font: 10px Consolas, monospace; color: #d5e698; }
-.instructions p { font-size: 12px; line-height: 1.8; color: #b6c3c6; margin: 0; }
-.instructions strong { font-weight: 500; color: #ecede4; }
+.instructions { margin-bottom: 22px; }
+.instructions p { font-size: 12px; line-height: 1.8; color: #d4dfdf; margin: 0; }
 kbd { border: 1px solid #e1e9dc50; border-radius: 3px; font: 9px Consolas, monospace; padding: 3px 6px; white-space: nowrap; }
 details { border-top: 1px solid #e1eee124; }
 summary { padding: 16px 0; list-style: none; font-size: 9px; letter-spacing: .16em; color: #cad5d3; }
@@ -52,7 +48,7 @@ footer { position: absolute; bottom: 24px; left: 42px; right: 42px; display: fle
 .impact-reticle.on-target { color: #9dffcc; }
 .impact-reticle span { position: absolute; top: 31px; left: 50%; transform: translateX(-50%); font: 8px Consolas, monospace; letter-spacing: .12em; text-shadow: 0 1px 3px #071018, 1px 0 2px #071018; }
 .score-card { position: absolute; top: 100px; left: 42px; }
-#app[data-terrain="desert"] :is(.score-card, .miss-card, .masthead, footer) { text-shadow: 0 1px 3px #182127, 0 0 5px #18212788; }
+#app :is(.score-card, .miss-card, .masthead, footer) { text-shadow: 0 1px 3px #182127, 0 0 5px #18212788; }
 .score-card strong { display: block; font: 48px/1.4 Consolas, monospace; letter-spacing: -.06em; }
 #level { font: 9px Consolas, monospace; letter-spacing: .1em; }
 .miss-card { position: absolute; top: 100px; right: 42px; text-align: right; }
@@ -65,24 +61,69 @@ footer { position: absolute; bottom: 24px; left: 42px; right: 42px; display: fle
 .release-panel strong { display: block; margin: 12px 0; font-weight: 500; font-size: 24px; letter-spacing: .12em; }
 #aim-readout { font-size: 9px; opacity: .85; }
 .assist-button { position: absolute; bottom: 85px; left: 42px; padding: 10px 0; background: transparent; color: #dfe9de; font: 9px Consolas, monospace; pointer-events: auto; }
-.result { position: absolute; top: 27%; left: 50%; transform: translateX(-50%); font: 24px Consolas, monospace; color: #e0f1a3; text-shadow: 0 2px 5px #192410; white-space: nowrap; }
-.result.miss { color: #ffd2b0; }
+.result { position: absolute; top: 27%; left: 50%; transform: translateX(-50%); font: clamp(14px, 2.4vw, 24px) Consolas, monospace; color: #e0f1a3; text-shadow: 0 2px 5px #192410; white-space: nowrap; text-align: center; }
+.result small:not(:empty) { display: inline-block; margin-top: 6px; padding: 4px 10px; color: #eff7f9; background: #0a1d29db; font: 11px Consolas, monospace; letter-spacing: .1em; }
+#result.miss { color: #ffd2b0; }
 .notification { position: absolute; right: 24px; bottom: 30px; max-width: 370px; background: #342e24ed; color: #ffe3b3; border: 1px solid #d9b37d; padding: 16px; font-size: 12px; line-height: 1.6; pointer-events: auto; }
 @media (max-height: 760px) {
   .panel { top: 13%; max-height: 78%; }
   h1 { font-size: 50px; margin: 18px 0; }
   .actions { margin: 20px 0; }
-  .instructions > div { margin: 8px 0; }
 }
 @media (max-width: 800px) {
   .masthead, footer { left: 24px; right: 24px; }
-  .edition, .session-label, #footer-note, .key-note { display: none; }
+  .edition, .session-label, #footer-note { display: none; }
   .panel { left: 24px; width: min(420px, 88vw); }
   .assist-button { left: 24px; bottom: 45px; }
   .score-card { left: 24px; }
   .miss-card, .flight-tape { right: 24px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+#app[data-screen="menu"]:not([data-multiplayer="true"]) {
+  background: linear-gradient(90deg, #06141dfc 0%, #081923ef 25%, #0a1a24c9 38%, transparent 64%),
+    linear-gradient(#07121e80, transparent 25%, transparent 68%, #04151ee0);
+}
+[data-screen="menu"] #panel { top: 50%; transform: translateY(-50%); width: min(442px, 46vw); max-height: calc(100% - 154px); }
+[data-screen="menu"] #title { font: italic 1000 min(5.8vw, 72px)/1 "Segoe UI", Arial, sans-serif; letter-spacing: -.075em; margin: 12px 0; }
+[data-screen="menu"] #description { margin: 0 0 22px; line-height: 1.55; color: #eef3f1; }
+[data-screen="menu"] #panel > .eyebrow { border-left: 24px solid #def787; padding-left: 12px; color: #def787; }
+#courses { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+#courses button { background: #102630; border: 1px solid #60747c; padding: 0 0 9px; font-size: 12px; font-weight: 600; color: #e7eeed; overflow: hidden; }
+#courses svg { display: block; width: 100%; margin-bottom: 8px; background: #a5cdd7; }
+#courses [data-course="desert"] svg { background: #f4a36b; }
+#courses button:is(:hover, [aria-pressed="true"]) { border-color: #def787; color: #def787; }
+#courses button[aria-pressed="true"] { box-shadow: inset 0 -3px #def787; background: #203833; }
+#start-actions { gap: 9px; margin: 18px 0; }
+#start-actions button { flex: 1; min-width: 0; }
+#start-actions .secondary { border: 1px solid #e1eed488; background: #122633cc; padding: 17px 8px; }
+#start-actions .secondary:hover { background: #365257; }
+#start-actions .primary { padding-inline: 16px; }
+#start-actions .primary span { margin-left: 4px; }
+#daily { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-bottom: 14px; padding: 10px 12px;
+  background: #132d39; border-left: 3px solid #89d5e7; color: #a2e8f8; font: bold 11px Consolas, monospace; letter-spacing: .07em; }
+#daily span { color: #e1ecef; font: 12px "Segoe UI", Arial, sans-serif; letter-spacing: normal; }
+#daily:hover { background: #204454; }
+#aircraft-tag { display: none; }
+@media (min-width: 801px) {
+  #app[data-screen="menu"]:not([data-multiplayer="true"]) #aircraft-tag {
+    display: block; position: absolute; bottom: 14%; right: 7%; padding-right: 14px; text-align: right;
+    font: 600 16px Consolas, monospace; letter-spacing: .14em; border-right: 3px solid #def787; text-shadow: 0 2px 4px #061521;
+  }
+  #aircraft-tag b { color: #def787; }
+  #best-flight { display: block; font: 11px Consolas, monospace; letter-spacing: .13em; margin-top: 7px; }
+}
+@media (max-height: 740px) {
+  [data-screen="menu"] #panel { max-height: calc(100% - 118px); }
+  [data-screen="menu"] .masthead { top: 14px; }
+  [data-screen="menu"] footer { bottom: 12px; }
+  [data-screen="menu"] #description, .instructions { margin-bottom: 10px; }
+  [data-screen="menu"] #panel summary { padding: 10px 0; }
+  #start-actions { margin: 10px 0; }
+}
+@media (max-width: 800px) {
+  [data-screen="menu"] #panel { width: min(400px, 91vw); padding: 16px; background: #071821d9; }
+}
+#match-participation:not(:empty) { background: #0b202be8; color: #def787; padding: 4px 8px; }
 #multiplayer-app .multiplayer-setup { background: #101d25ed; padding: 18px; width: min(480px, 90vw); }
 #multiplayer-app h1 { font-size: 32px; }
 #multiplayer-app p, #multiplayer-app label { font-size: 12px; line-height: 1.6; }

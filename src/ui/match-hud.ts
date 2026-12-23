@@ -35,9 +35,23 @@ export function matchParticipationStatus({ frame, localSlot, players }: MatchDis
   if (players.every(player => player.eliminated)) return 'Both flights have ended.';
   const other = localSlot === 0 ? 1 : 0;
   if (!players[localSlot].eliminated) return players[other].eliminated
-    ? `Player ${other + 1} is out. Your flight continues on the same path.` : '';
+    ? `Player ${other + 1} is out. Your flight continues on the same path.` : duelStatus(players[localSlot], players[other], frame.time);
   const next = frame.viewedSlot === localSlot ? `Following Player ${other + 1} after your finale.` : `Watch Player ${other + 1} finish their flight.`;
   return `You are out. ${next}${localSlot === 0 ? ' Keep this tab open: it still runs the shared flight.' : ''}`;
+}
+
+function duelStatus(you: MatchPlayerDisplay, rival: MatchPlayerDisplay, time: number): string {
+  const a = you.result, b = rival.result;
+  if (a && b && a.sequence === b.sequence) {
+    const age = time - Math.max(a.time, b.time);
+    if (age >= 0 && age < 4) {
+      const outcome = a.points === b.points ? 'TIED' : a.points > b.points ? 'WON' : 'LOST';
+      return `PASS ${a.sequence + 1} ${outcome} / ${a.points} vs ${b.points}`;
+    }
+  }
+  const gap = you.score - rival.score;
+  if (!gap) return you.score ? 'SCORES LEVEL' : '';
+  return `${gap > 0 ? 'AHEAD' : 'BEHIND'} BY ${Math.abs(gap)} ${Math.abs(gap) === 1 ? 'POINT' : 'POINTS'}`;
 }
 
 export function matchPlayerStatus(player: MatchPlayerDisplay, time: number): string {

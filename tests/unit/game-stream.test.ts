@@ -9,9 +9,10 @@ import { TransferReceiver } from '../../src/network/transfer.js';
 import type { CompletedTransfer } from '../../src/network/transfer.js';
 import { base, versions } from './protocol-fixtures.js';
 import type { TerrainTheme } from '../../src/config/terrain.js';
+import { rematchSeed } from '../../src/config/multiplayer.js';
 
-async function setup(terrain: TerrainTheme = 'green-valley', sampledAt?: (time: number) => number) {
-  const prepared = await prepareHostCourse(terrain, 7, 0);
+async function setup(terrain: TerrainTheme = 'green-valley', sampledAt?: (time: number) => number, seed = 7) {
+  const prepared = await prepareHostCourse(terrain, seed, 0);
   const verified: CompletedTransfer[] = [];
   const receiver = new TransferReceiver(() => 0, { maxTransfers: 2, maxBytes: 32 * 1024 * 1024, ttlMs: 30_000 });
   for (const transfer of prepared.transfers) {
@@ -24,7 +25,7 @@ async function setup(terrain: TerrainTheme = 'green-valley', sampledAt?: (time: 
   let wall = 0, wire = 0, input = 0, budget = Infinity, blocked = false, holdAcks = false, dropSnapshots = false;
   let lost: (message: WireMessage) => boolean = () => false;
   const outgoing: WireMessage[] = [], acknowledgements: WireMessage[] = [], sent: WireMessage[] = [];
-  const manifest = { compatibility: versions, terrain, seed: 7, grid: terrain === 'river-canyon' ? 8 as const : 16 as const,
+  const manifest = { compatibility: versions, terrain, seed, grid: terrain === 'river-canyon' ? 8 as const : 16 as const,
     triangle: 'shared-diagonal-v1' as const };
   const host: HostGame = new HostGame(prepared, base.sessionId, 0, () => wall, body => {
     if (blocked) return { ok: false, reason: 'backpressure' };
@@ -68,7 +69,7 @@ async function setup(terrain: TerrainTheme = 'green-valley', sampledAt?: (time: 
     await advance(time);
     if (slot === 0) expect(host.release(time).accepted).toBe(true);
     else {
-      guest.frame(time, 7);
+      guest.frame(time, seed);
       expect(guest.release()).toBe(true);
       guest.pump();
     }
@@ -92,6 +93,25 @@ async function setup(terrain: TerrainTheme = 'green-valley', sampledAt?: (time: 
 }
 
 describe('host/guest gameplay stream ownership', () => {
+  it('publishes guest-first releases and their scores across the rematch handoff', async () => {
+    const state = await setup('desert', undefined, rematchSeed(7, 7));
+    try {
+      await state.pump(); await state.pump();
+      for (let pass = 0; pass < 3; pass++) {
+        const plan = state.host.scheduler.plan();
+        await state.release(1);
+        if (pass !== 1) await state.release(0);
+        await state.advance(plan.handoffAt);
+        for (let n = 0; n < 10 && state.host.journal.pendingCount; n++) await state.pump();
+        const guest = state.guest.replica.presentationState!;
+        expect(guest.players.map(p => [p.score, p.misses])).toEqual(
+          state.host.scheduler.session.snapshot().players.map(p => [p.score, p.misses]));
+        if (pass > 0) expect(guest.players[1].score).toBeGreaterThan(guest.players[0].score);
+        expect(guest.players.map(p => p.misses)).toEqual([pass ? 1 : 0, 0]);
+      }
+    } finally { state.host.close(); state.guest.close(); }
+  }, 30_000);
+
   it('advances the authority before recovery negotiation but publishes nothing without a valid cache reply', async () => {
     const state = await setup();
     try {

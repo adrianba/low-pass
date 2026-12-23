@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { STEP } from '../../src/config/game';
+import { rematchSeed } from '../../src/config/multiplayer';
 import { planFormation } from '../../src/game/formation/approved';
 import type { FormationPlan } from '../../src/game/formation/approved';
 import { FormationScheduler, MAX_SCHEDULE_WORK } from '../../src/game/multiplayer/scheduler';
@@ -13,6 +14,23 @@ import { surfaceFor } from '../../src/terrain/surface';
 const slots = [0, 1] as const;
 
 describe('bounded rolling formation schedule', () => {
+  it.each(['green-valley', 'river-canyon'] as const)('swaps %s positions on rematch without swapping ownership', terrain => {
+    const seed = rematchSeed(7, 7);
+    const scheduler = new FormationScheduler(terrain, seed);
+    for (let sequence = 0; sequence < 4; sequence++) {
+      const plan = scheduler.plan();
+      expect(plan.attempts[1].releaseAt).toBeLessThan(plan.attempts[0].releaseAt);
+      for (const slot of [1, 0] as const) {
+        scheduler.advanceTo(plan.attempts[slot].releaseAt);
+        expect(scheduler.session.release(slot, sequence).ok).toBe(true);
+      }
+      scheduler.advanceTo(plan.handoffAt);
+      expect(scheduler.session.snapshot().players.every(p => p.score > 0 && !p.misses)).toBe(true);
+    }
+    const again = new FormationScheduler(terrain, rematchSeed(seed, seed)).plan();
+    expect(again.attempts[0].releaseAt).toBeLessThan(again.attempts[1].releaseAt);
+  }, 30_000);
+
   it.each(['green-valley', 'desert', 'river-canyon'] as const)(
     'runs 33 sequential %s passes with shared difficulty and conservative settlement bounds', terrain => {
       const requests: number[] = [];

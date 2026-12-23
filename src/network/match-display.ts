@@ -7,7 +7,7 @@ export interface MatchPlayerDisplay {
   readonly assistance: boolean;
   readonly assisted: boolean;
   readonly eliminated: boolean;
-  readonly result: { readonly points: number; readonly time: number } | null;
+  readonly result: { readonly sequence: number; readonly points: number; readonly time: number } | null;
 }
 
 export interface MatchDisplay {

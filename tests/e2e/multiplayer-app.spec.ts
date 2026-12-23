@@ -326,7 +326,8 @@ test(connectionOnly ? 'application shows the selected connection through flight 
         message: await page.locator('#match-message').innerText(),
         timing: await page.locator('#multiplayer-app').evaluate(element => ({ ...((element as HTMLElement).dataset) })), errors,
       }));
-      await expect.poll(() => page.evaluate(() => window.readTestAudio())).toEqual({ contexts: 1, states: ['running'] });
+      // Flight sound unlocks first. Private radio has its own context and stays live on pause.
+      await expect.poll(() => page.evaluate(() => window.readTestAudio())).toEqual({ contexts: 2, states: ['running', 'running'] });
       if (['udp', 'tcp', 'tls'].includes(route)) expect(await page.evaluate(() => window.readTestRelayPolicy())).toBe(true);
     }
     if (terrain === 'green-valley') {
@@ -342,6 +343,8 @@ test(connectionOnly ? 'application shows the selected connection through flight 
       const localSlot = page === host ? 0 : 1;
       await expect(page.locator('#session-name')).toHaveText('PRIVATE TWO-PLAYER FLIGHT');
       await expect(page.locator(`#match-player-${localSlot}`)).toContainText('YOU');
+      await expect(page.locator('#match-player-0')).toContainText('LEAD');
+      await expect(page.locator('#match-player-1')).toContainText('WING');
       await expect(page.locator('#match-assist-0')).toHaveText('UNASSISTED');
       await expect(page.locator('#match-assist-1')).toHaveText(terrain === 'green-valley' ? 'ASSISTED' : 'UNASSISTED');
       await expect.poll(async () => {
@@ -433,7 +436,7 @@ test(connectionOnly ? 'application shows the selected connection through flight 
       for (const page of pages) await expect(page.locator('#multiplayer-app')).toHaveAttribute('data-phase', 'paused');
     }
     await guest.screenshot({ path: info.outputPath('guest-native-canvas.png') });
-    for (const page of pages) await expect.poll(() => page.evaluate(() => window.readTestAudio().states)).toEqual(['suspended']);
+    for (const page of pages) await expect.poll(() => page.evaluate(() => window.readTestAudio().states)).toEqual(['suspended', 'running']);
     if (terrain === 'green-valley') {
       await guest.locator('#match-local-settings summary').click();
       await guest.getByLabel('Mute my flight sound', { exact: true }).uncheck();
@@ -579,7 +582,7 @@ test(connectionOnly ? 'application shows the selected connection through flight 
         await expect(page.getByLabel('I am ready')).not.toBeChecked();
         await expect(page.getByLabel('My graphics quality')).toHaveValue('low');
         await expect(page.getByLabel('Mute my sound')).toBeChecked();
-        await expect.poll(() => page.evaluate(() => window.readTestAudio().states)).toEqual(['suspended']);
+        await expect.poll(() => page.evaluate(() => window.readTestAudio().states)).toEqual(['suspended', 'running']);
       }
       await host.getByLabel('Shared terrain').selectOption('desert');
       await guest.getByLabel('My impact assistance', { exact: true }).uncheck();
@@ -592,6 +595,8 @@ test(connectionOnly ? 'application shows the selected connection through flight 
         await expect(page.locator('#multiplayer-app')).toHaveAttribute('data-phase', 'playing', { timeout: 15_000 });
         await expect(page.locator('#match-score-0')).toHaveText('0');
         await expect(page.locator('#match-score-1')).toHaveText('0');
+        await expect(page.locator('#match-player-0')).toContainText('WING');
+        await expect(page.locator('#match-player-1')).toContainText('LEAD');
         await expect(page.locator('#match-misses-0')).toHaveText('0 / 3 MISSES');
         await expect(page.locator('#match-assist-1')).toHaveText('UNASSISTED');
       }
@@ -621,7 +626,7 @@ test(connectionOnly ? 'application shows the selected connection through flight 
     await expect(host.locator('#multiplayer-app')).toHaveCount(0);
     await expect(host.locator('#start')).toBeVisible();
     await expect(host.locator('#session-name')).toHaveText('SOLO TRAINING RANGE');
-    await expect.poll(() => host.evaluate(() => window.readTestAudio())).toEqual({ contexts: 1, states: ['suspended'] });
+    await expect.poll(() => host.evaluate(() => window.readTestAudio())).toEqual({ contexts: 2, states: ['suspended', 'closed'] });
     await host.locator('#start').click();
     await expect(host.locator('#app')).toHaveAttribute('data-screen', 'playing');
     await expect(host.locator('#hud')).toBeVisible();

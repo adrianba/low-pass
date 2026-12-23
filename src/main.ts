@@ -3,6 +3,7 @@ import { Run } from './game/run';
 import { interpolatePose } from './simulation/pose';
 import { STEP } from './config/game';
 import type { Vec3 } from './simulation/math';
+import type { ChaseView } from './simulation/chase-camera';
 import { World } from './rendering/world';
 import { RecordStore } from './storage/records';
 import type { Settings } from './storage/records';
@@ -27,6 +28,8 @@ let preview: Run | null = run;
 let screen: Screen = 'loading';
 let accumulator = 0;
 let last = performance.now();
+let idlePaint = -Infinity;
+let slowFrames = 0;
 let previous = run.pose;
 let prediction: Vec3 | null = null;
 let predictionClock = 0;
@@ -47,6 +50,8 @@ let resumeSoloRendering: (() => void) | null = null;
 
 function setScreen(next: Screen): void {
   screen = next;
+  idlePaint = -Infinity;
+  slowFrames = 0;
   ui?.show(next, run);
   accumulator = 0;
   last = performance.now();
@@ -68,6 +73,7 @@ function changeSettings(next: Settings): boolean {
     }
   } catch (error) { fail(error); return false; }
   settings = next;
+  idlePaint = -Infinity;
   store.update(next);
   audio.configure(next);
   if (screen === 'playing') run.assisted ||= next.assist;
@@ -109,9 +115,9 @@ function openMultiplayer(): void {
 
 ui = new UI(settings, {
   multiplayer: openMultiplayer,
-  start() {
+  start(daily) {
     if (!world || multiplayer || openingMultiplayer || (screen !== 'menu' && screen !== 'over')) return;
-    try { run = new Run(crypto.getRandomValues(new Uint32Array(1))[0]!, settings.terrain); }
+    try { run = daily ? Run.daily(settings.terrain) : new Run(crypto.getRandomValues(new Uint32Array(1))[0]!, settings.terrain); }
     catch (error) { fail(error); return; }
     preview = null;
     runId = Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(16).padStart(8, '0')).join('');
@@ -189,8 +195,23 @@ document.addEventListener('keyup', event => {
 window.addEventListener('blur', pause);
 window.addEventListener('focus', () => multiplayer?.availability());
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); else multiplayer?.availability(); });
-window.addEventListener('resize', () => { world?.engine.resize(); multiplayer?.resized(); });
+window.addEventListener('resize', () => { idlePaint = -Infinity; world?.engine.resize(); multiplayer?.resized(); });
 window.addEventListener('pagehide', () => { void audio.pause(); void multiplayer?.close(); });
+
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+reducedMotion.onchange = () => { idlePaint = -Infinity; };
+
+function preflightView(p: Vec3, canyon: boolean, aspect: number, time: number): ChaseView {
+  const sweep = Math.sin(time * 0.17);
+  const angle = canyon ? 0.28 + 0.08 * sweep : 0.94 + 0.26 * sweep;
+  const x = Math.sin(angle), z = Math.cos(angle);
+  const distance = 25 * Math.max(1, 1.78 / aspect);
+  const offset = Math.min(0.215 * aspect, 0.55) * distance;
+  const target = { x: p.x - z * offset, y: p.y + 0.6, z: p.z + x * offset };
+  const height = (canyon ? 0.68 : 0.38) + 0.06 * Math.cos(time * 0.23);
+  return { target, position: { x: target.x - x * distance, y: p.y + distance * height,
+    z: target.z - z * distance } };
+}
 
 async function bootstrap(): Promise<void> {
   const canvas = document.querySelector<HTMLCanvasElement>('#scene');
@@ -207,6 +228,14 @@ async function bootstrap(): Promise<void> {
     if (screen === 'error') return;
     try {
       const now = performance.now();
+      if (screen === 'menu' || screen === 'paused') {
+        // Keep a still frame rather than stuttering through the showcase on slow GPUs.
+        if (Number.isFinite(idlePaint)) {
+          if (screen === 'paused' || reducedMotion.matches || slowFrames >= 2 || now - idlePaint < 1000 / 24) return;
+          slowFrames = now - idlePaint > 150 ? slowFrames + 1 : 0;
+        }
+        idlePaint = now;
+      }
       const dt = Math.min((now - last) / 1000, 0.1);
       last = now;
       if (screen === 'playing') {
@@ -233,9 +262,13 @@ async function bootstrap(): Promise<void> {
       }
       const current = run.pose;
       const alpha = screen === 'playing' ? accumulator / STEP : 1;
-      const interpolated = interpolatePose(previous, current, alpha);
       const displayed = preview ?? run;
-      view.update(displayed, preview ? preview.pose : interpolated, preview ? null : prediction, screen === 'paused' ? 0 : dt);
+      const pose = preview ? preview.pose : interpolatePose(previous, current, alpha);
+      const showcase = preview && screen === 'menu'
+        ? preflightView(pose.position, preview.surface.canyon, view.engine.getRenderWidth() / view.engine.getRenderHeight(),
+          reducedMotion.matches ? 0 : now / 1000)
+        : undefined;
+      view.update(displayed, pose, preview ? null : prediction, screen === 'paused' ? 0 : dt, showcase);
       for (const event of view.combat.events.splice(0)) audio.cue(event);
       audio.update(run.surface.canyon ? speedOf(current) : current.velocity.z, run.bomb?.age ?? null, !view.combat.aircraftDestroyed);
       if (screen === 'ending' && view.combat.finalePhase === 'complete') {

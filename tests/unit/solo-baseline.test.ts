@@ -28,6 +28,21 @@ describe('release measurement driver', () => {
 });
 
 describe('solo baseline before multiplayer', () => {
+  it('rotates daily routes at UTC midnight and keeps the best streak after a miss', () => {
+    const run = Run.daily('green-valley', new Date('2026-12-22T15:59:59-08:00'));
+    const same = Run.daily('green-valley', new Date('2026-12-22T00:00:00Z'));
+    const next = Run.daily('green-valley', new Date('2026-12-22T16:00:00-08:00'));
+    expect(run.encounter.target).toEqual(same.encounter.target);
+    expect(run.encounter.target).not.toEqual(next.encounter.target);
+    for (let tick = 0; tick < 10_000 && run.resolved < 4; tick++) {
+      if (run.encounter.visibleAt === null) run.seeTarget();
+      if (run.resolved < 3 && run.ready && Math.abs(run.encounter.time) < STEP / 2) run.release();
+      run.tick(false);
+    }
+    expect(run).toMatchObject({ streak: 0, bestStreak: 3, misses: 1, resolved: 4, dailyDate: '2026-12-22' });
+    expect(run.score).toBeLessThanOrEqual(300);
+  });
+
   it.each(['green-valley', 'desert', 'river-canyon'] as const)(
     'reproduces a seeded %s course through the speed cap with usable release windows', terrain => {
       const course = [...seededCourse(7, terrain, 14)];

@@ -12,6 +12,18 @@ import { matchParticipationStatus, matchPlayerStatus, matchPrediction, matchRele
 const player = (): MatchPlayerDisplay => ({ score: 0, misses: 0, assistance: true, assisted: true, eliminated: false, result: null });
 
 describe('frame-aligned multiplayer instruments', () => {
+  it('compares only matching, settled drops before returning to the overall margin', () => {
+    const frame = hostWorldFrame(new FormationScheduler('green-valley', 7), 0);
+    const a = { ...player(), score: 91, result: { sequence: 1, points: 91, time: 12 } };
+    const b = { ...player(), score: 92, result: { sequence: 1, points: 82, time: 13 } };
+    const display = snapshotMatchDisplay({ ...frame, time: 14 }, 0, [a, b], null);
+    expect(matchParticipationStatus(display)).toBe('PASS 2 WON / 91 vs 82');
+    expect(matchParticipationStatus({ ...display, localSlot: 1 })).toBe('PASS 2 LOST / 82 vs 91');
+    expect(matchParticipationStatus({ ...display, frame: { ...frame, time: 17 } })).toBe('BEHIND BY 1 POINT');
+    b.result.sequence = 0;
+    expect(matchParticipationStatus({ ...display, players: [a, b] })).toBe('BEHIND BY 1 POINT');
+  });
+
   it.each([0, 1] as const)('distinguishes player %i finale, spectator and survivor without switching their slot', localSlot => {
     const scheduler = new FormationScheduler('green-valley', 7);
     const frame = hostWorldFrame(scheduler, localSlot), other = localSlot === 0 ? 1 : 0;
@@ -62,15 +74,15 @@ describe('frame-aligned multiplayer instruments', () => {
   it('owns both players and distinguishes local bomb, eliminated and spectator status', () => {
     const scheduler = new FormationScheduler('green-valley', 7);
     scheduler.advanceTo(scheduler.plan().attempts[0].releaseAt);
-    const source = { ...player(), result: { points: 100, time: 0 } };
+    const source = { ...player(), result: { sequence: 0, points: 100, time: 0 } };
     const display = snapshotMatchDisplay(hostWorldFrame(scheduler, 0), 0, [source, player()], null);
     source.result.points = 0;
     expect(display.players[0].result!.points).toBe(100);
     expect(Object.isFrozen(display.players)).toBe(true);
     expect(Object.isFrozen(display.players[0].result)).toBe(true);
     expect(matchPlayerStatus(display.players[0], 1)).toBe('HIT +100');
-    expect(matchPlayerStatus({ ...player(), misses: 2, result: { points: 0, time: 3 } }, 4)).toBe('MISS');
-    expect(matchPlayerStatus({ ...player(), misses: 2, result: { points: 0, time: 3 } }, 7)).toBe('CRITICAL DAMAGE');
+    expect(matchPlayerStatus({ ...player(), misses: 2, result: { sequence: 0, points: 0, time: 3 } }, 4)).toBe('MISS');
+    expect(matchPlayerStatus({ ...player(), misses: 2, result: { sequence: 0, points: 0, time: 3 } }, 7)).toBe('CRITICAL DAMAGE');
     scheduler.session.release(0, 0);
     const released = { ...display, frame: hostWorldFrame(scheduler, 0) };
     expect(matchReleaseStatus(released)).toBe('BOMB IN FLIGHT');

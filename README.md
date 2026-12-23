@@ -1194,9 +1194,27 @@ npx playwright test --project=chromium tests/e2e/combat-preview.spec.ts
 | A | Toggle the predicted-impact marker |
 | Menu controls | Terrain, graphics quality, sound, volume, records, credits |
 
+### Daily flights and private duels
+
+**Begin Flight** draws a fresh solo route. **Daily Flight** uses the UTC date
+at takeoff as the seed. Pick the same terrain and game build as a friend to
+compare drops on the same course. Try for three consecutive hits, then keep
+flying for score. A miss resets the streak, not your best streak. Neither
+streaks nor daily goals change points, the three-miss limit, or local records
+rules. The daily debrief includes the date, terrain and assistance status.
+After impact the solo HUD reports how many milliseconds early or late you
+released relative to the planned center drop. It never changes the score:
+only the actual impact counts.
+
+In private flights either player can draw the lead position. The wing pilot
+follows on a separate track with a later drop window. Rematches swap positions;
+player numbers, controls and hosting duties stay put. The HUD compares both
+drops after each shared target resolves, then returns to the overall score gap.
+Pass wins are for bragging rights only.
+
 ### Terrain choice
 
-Open **Flight Settings > Terrain** before starting a flight:
+Choose a terrain card or open **Flight Settings > Terrain** before starting a flight:
 
 - **Green Valley** (default) keeps the original green hills, pines, and exposed rock.
 - **Desert** uses warm sand, procedural wind ripples and dune-like shading, sparse

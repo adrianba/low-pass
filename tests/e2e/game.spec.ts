@@ -11,6 +11,24 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test('preflight cards sync with settings and daily flights are opt-in', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Green Valley' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Desert', exact: true }).click();
+  await expect(page.locator('#terrain')).toHaveValue('desert');
+  await page.screenshot({ path: 'test-results/preflight-desert.png' });
+  await page.locator('#daily').click();
+  await expect(page.locator('#session-name')).toContainText('DAILY FLIGHT');
+  await expect(page.locator('#level')).toContainText('STREAK 0 / 3');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#courses')).toBeHidden();
+  await page.locator('#quit').click();
+  await page.locator('#start').click();
+  await expect(page.locator('#session-name')).toHaveText('SOLO TRAINING RANGE');
+  await expect(page.locator('#level')).toContainText('LEVEL 01');
+});
+
 for (const terrain of ['green-valley', 'desert'] as const) {
   test(`loads real 3D assets, starts a flight, drops accurately, and pauses in ${terrain}`, async ({ page, baseURL }) => {
     test.setTimeout(90_000);

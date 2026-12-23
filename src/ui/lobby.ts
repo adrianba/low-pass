@@ -8,7 +8,8 @@ export class LobbyPanel {
       <h2 tabindex="-1">${model.role === 'host' ? 'Player 1 / Host' : 'Player 2 / Guest'}</h2>
       <label>Shared terrain <select data-control="terrain">${Object.entries(TERRAIN_THEMES)
         .map(([id, theme]) => `<option value="${id}">${theme.label}</option>`).join('')}</select></label>
-      <p data-control="course-note">The host chooses the course. Changing shared choices clears both ready flags.</p>
+      <p data-control="course-note">The host chooses the course. Changing shared choices clears both ready flags.
+        Either pilot can lead. Rematch to swap positions.</p>
       <label>My impact assistance <input data-control="assistance" type="checkbox"></label>
       <label>My graphics quality <select data-control="quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
       <label>Mute my sound <input data-control="muted" type="checkbox"></label>

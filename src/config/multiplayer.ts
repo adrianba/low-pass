@@ -1,6 +1,13 @@
 import type { ValleyCandidate } from '../game/formation/valley';
 import type { CanyonPairCandidate } from '../game/formation/canyon';
 
+// The top bit of the shared 31-bit seed draws the lead without another lobby message.
+const GUEST_LEAD = 0x40000000;
+export function leadSlot(seed: number): 0 | 1 { return seed & GUEST_LEAD ? 1 : 0; }
+export function rematchSeed(previous: number, random: number): number {
+  return (random & (GUEST_LEAD - 1)) | (~previous & GUEST_LEAD);
+}
+
 export const FORMATION_PROFILE = Object.freeze({
   version: 1,
   viewport: Object.freeze({ minAspect: 0.75, maxAspect: 2 }),

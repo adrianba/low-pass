@@ -201,10 +201,13 @@ export class World {
       const data = new Uint8Array(size * size * 3);
       for (let y = 0; y < size; y++) {
         const height = face === 2 ? 1 : face === 3 ? 0 : 1 - y / size;
+        // Bake a bright horizon into the existing reflection map, not a per-frame light.
+        const horizon = Math.exp(-((height - 0.54) ** 2) * 95);
         for (let x = 0; x < size; x++) {
           const i = (y * size + x) * 3;
           for (let channel = 0; channel < 3; channel++) {
-            data[i + channel] = mix(palette.reflectionGround[channel]!, palette.reflectionSky[channel]!, height);
+            const base = mix(palette.reflectionGround[channel]!, palette.reflectionSky[channel]!, height);
+            data[i + channel] = mix(base, 255 - 14 * channel, horizon * 0.82);
           }
         }
       }

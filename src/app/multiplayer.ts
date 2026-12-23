@@ -17,7 +17,7 @@ import type { MatchDisplay } from '../network/match-display.js';
 import { matchParticipationStatus, matchPlayerStatus, matchPrediction, matchReleaseStatus, matchViewStatus } from '../ui/match-hud.js';
 import { TERRAIN_THEMES } from '../config/terrain.js';
 import { speedOf } from '../simulation/flight-track.js';
-import { FORMATION_PROFILE } from '../config/multiplayer.js';
+import { FORMATION_PROFILE, leadSlot, rematchSeed } from '../config/multiplayer.js';
 import { connectPeer } from '../network/connect-peer.js';
 import { MultiplayerRecordStore } from '../storage/multiplayer-records.js';
 import { MultiplayerRecordsPanel, MultiplayerResultsPanel } from '../ui/multiplayer-results.js';
@@ -313,7 +313,7 @@ export class MultiplayerApp {
     this.root.dataset.phase = 'lobby'; delete this.root.dataset.time;
     const settings = { ...previous.lobby.settings, terrain: previous.course.manifest.terrain,
       assist: this.preferredAssistance ?? previous.lobby.settings.assist };
-    const seed = crypto.getRandomValues(new Uint32Array(1))[0]! & 0x7fffffff;
+    const seed = rematchSeed(previous.course.manifest.seed, crypto.getRandomValues(new Uint32Array(1))[0]!);
     try {
       this.showLobby(new LobbyConnection(next.link, settings, previous.course.manifest.compatibility, seed, previous.role,
         undefined, prepared => this.acceptPrepared(prepared), next.inbox));
@@ -416,7 +416,8 @@ export class MultiplayerApp {
       this.get('#match-instruments').hidden = false;
       if (display) for (const slot of [0, 1] as const) {
         const player = display.players[slot];
-        this.text(`#match-player-${slot}`, `PLAYER ${slot + 1} / ${slot === display.localSlot ? 'YOU' : slot === 0 ? 'HOST' : 'GUEST'}`);
+        const position = slot === leadSlot(match.prepared.course.manifest.seed) ? 'LEAD' : 'WING';
+        this.text(`#match-player-${slot}`, `PLAYER ${slot + 1} / ${slot === display.localSlot ? 'YOU' : slot === 0 ? 'HOST' : 'GUEST'} / ${position}`);
         this.text(`#match-score-${slot}`, String(player.score));
         this.text(`#match-misses-${slot}`, `${player.misses} / 3 MISSES`);
         this.text(`#match-assist-${slot}`, player.assisted ? 'ASSISTED' : 'UNASSISTED');

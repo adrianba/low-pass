@@ -9,6 +9,7 @@ import type { ValleyFormation, FormationResult } from './valley';
 
 export type FormationPlan = ValleyFormation | CanyonFormation;
 export interface FormationRequest {
+  readonly guestLeads?: boolean;
   readonly encounterId: string;
   readonly terrain: TerrainTheme;
   readonly count: number;
@@ -18,7 +19,22 @@ export interface FormationRequest {
   readonly previousViews: readonly [ChaseView | null, ChaseView | null];
 }
 
+function swapAttempts<T extends { readonly slot: 0 | 1 }>(pair: readonly [T, T]) {
+  return Object.freeze([Object.freeze({ ...pair[1], slot: 0 as const }),
+    Object.freeze({ ...pair[0], slot: 1 as const })] as const);
+}
+
 export function planFormation(input: FormationRequest): FormationResult | CanyonFormationResult {
+  const result = planInFlightOrder(input);
+  if (!input.guestLeads || !result.ok) return result;
+  // Geometry is authored lead-first. Publish whole attempts in permanent player order.
+  const { plan } = result;
+  return plan.terrain === 'river-canyon'
+    ? { ok: true, plan: Object.freeze({ ...plan, attempts: swapAttempts(plan.attempts) }) }
+    : { ok: true, plan: Object.freeze({ ...plan, attempts: swapAttempts(plan.attempts) }) };
+}
+
+function planInFlightOrder(input: FormationRequest): FormationResult | CanyonFormationResult {
   const common = { ...input, viewport: FORMATION_PROFILE.viewport, acquisitionMargin: FORMATION_PROFILE.acquisitionMargin };
   switch (input.terrain) {
     case 'green-valley':

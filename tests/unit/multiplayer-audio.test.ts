@@ -58,7 +58,7 @@ describe('view-aligned multiplayer audio', () => {
     audio.update(released, []); audio.update(released, []);
     expect(output.cue.mock.calls.map(([cue]) => cue)).toEqual(['release']);
     const resolved: MatchDisplay = { ...released, frame: { ...released.frame, time: 1 },
-      players: [{ ...released.players[0], score: 100, result: { time: 1, points: 100 } }, released.players[1]] };
+      players: [{ ...released.players[0], score: 100, result: { sequence: 0, time: 1, points: 100 } }, released.players[1]] };
     audio.update(resolved, []); audio.update(resolved, []);
     expect(output.cue.mock.calls.map(([cue]) => cue)).toEqual(['release', 'hit']);
   });

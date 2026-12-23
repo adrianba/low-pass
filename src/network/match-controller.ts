@@ -719,7 +719,7 @@ export class MatchController {
         return result ? [result] : [];
       }).sort((a, b) => b.time - a.time)[0];
       return { score: value.score, misses: value.misses, assistance: value.assistance, assisted: value.assisted,
-        eliminated: value.completion !== null, result: result ? { points: result.points, time: result.time } : null };
+        eliminated: value.completion !== null, result: result ? { sequence: result.sequence, points: result.points, time: result.time } : null };
     };
     this.present(snapshotMatchDisplay(frame, 0, [player(0), player(1)], state.winner, host.epoch));
   }
@@ -745,7 +745,7 @@ export class MatchController {
     const displayed = guest.replica.presentationAt(time);
     const player = (slot: 0 | 1) => {
       const result = displayed.results.filter(result => result.slot === slot).sort((a, b) => b.time - a.time)[0];
-      return { ...displayed.players[slot], result: result ? { points: result.points, time: result.time } : null };
+      return { ...displayed.players[slot], result: result ? { sequence: result.sequence, points: result.points, time: result.time } : null };
     };
     this.present(snapshotMatchDisplay(frame, 1, [player(0), player(1)], displayed.winner, guest.epoch));
   }
