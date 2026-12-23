@@ -33,9 +33,9 @@ export class ConnectivityDiagnostic {
     catch (error) { this.error = error instanceof DiagnosticError || error instanceof RoomClientError || error instanceof IcePolicyError ? error.message : 'Diagnostic operation failed (details withheld).'; }
     finally { this.busy = false; this.changed(); }
   }
-  host(accessCode: string) { return this.action(async () => {
+  host() { return this.action(async () => {
     if (this.member) throw new DiagnosticError('Leave the current room first.');
-    const grant = await this.api.authorize(accessCode);
+    const grant = await this.api.authorize();
     const created = await this.api.create(grant.capability);
     this.member = { capability: created.capability, room: created.room }; this.invitation = created.invitation;
   }); }
@@ -149,8 +149,7 @@ async function render() {
   } finally { painting = false; if (repaint) { repaint = false; void render(); } }
 }
 element('host').onclick = () => {
-  const input = element<HTMLInputElement>('access'), value = input.value; input.value = '';
-  void diagnostic.host(value);
+  void diagnostic.host();
 };
 element('join').onclick = () => { void diagnostic.join(element<HTMLInputElement>('invitation').value); };
 element('admit').onclick = () => { void diagnostic.admit(); };

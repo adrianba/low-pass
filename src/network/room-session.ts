@@ -67,12 +67,12 @@ export class RoomSession {
       if (this.availability === 'unavailable') throw new RoomClientError('rooms_unavailable');
     });
   }
-  create(accessCode: string): Promise<void> {
+  create(): Promise<void> {
     return this.action(async () => {
       if (this.role !== 'host') throw new RoomClientError('host_required');
       if (this.availability !== 'available') throw new RoomClientError('rooms_unavailable');
       if (this.member) throw new RoomClientError('busy');
-      const grant = await this.api.authorize(accessCode);
+      const grant = await this.api.authorize();
       if (this.closing || this.disposed) return;
       const created = await this.api.create(grant.capability);
       if (created.room.role !== 'host' || created.room.state !== 'waiting') throw new RoomClientError('invalid_response');

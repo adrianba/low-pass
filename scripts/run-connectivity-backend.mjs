@@ -9,6 +9,10 @@ const port = process.env.CONNECTIVITY_BACKEND_PORT ?? '';
 if (port && (!/^[0-9]+$/.test(port) || Number(port) < 1 || Number(port) > 65535)) throw new Error('Invalid backend port.');
 const turnUrls = process.env.LOW_PASS_TURN_URLS;
 if (!turnUrls) throw new Error('Set LOW_PASS_TURN_URLS to the operator-provided relay URLs before starting the local harness.');
+const clientId = process.env.LOW_PASS_OIDC_CLIENT_ID;
+const allowedEmails = process.env.LOW_PASS_HOST_ALLOWED_EMAILS;
+if (!clientId || !allowedEmails) throw new Error('Set LOW_PASS_OIDC_CLIENT_ID and LOW_PASS_HOST_ALLOWED_EMAILS for host sign-in.');
+const oidcSecret = resolve(root, process.env.LOW_PASS_OIDC_CLIENT_SECRET_FILE ?? '.secret/oidc-client-secret');
 const directory = resolve(root, process.env.CONNECTIVITY_FIXTURE_DIR ?? 'test-results/connectivity-preview');
 const gateway = execFileSync('docker', ['network', 'inspect', 'bridge', '--format', '{{(index .IPAM.Config 0).Gateway}}'], { encoding: 'utf8' }).trim();
 const args = ['run', '--rm', '--name', 'low-pass-connectivity-local',
@@ -17,7 +21,9 @@ const args = ['run', '--rm', '--name', 'low-pass-connectivity-local',
   '--security-opt', 'no-new-privileges:true', '--stop-timeout', '45',
   '-e', 'LOW_PASS_MULTIPLAYER_ENABLED=true', '-e', 'LOW_PASS_PUBLIC_ORIGIN=http://localhost:8080',
   '-e', `LOW_PASS_TRUSTED_PROXY_CIDRS=${gateway}/32`,
-  '-e', 'LOW_PASS_HOSTING_CODE_FILE=/run/secrets/low-pass-hosting-code',
+  '-e', `LOW_PASS_OIDC_CLIENT_ID=${clientId}`,
+  '-e', `LOW_PASS_HOST_ALLOWED_EMAILS=${allowedEmails}`,
+  '-e', 'LOW_PASS_OIDC_CLIENT_SECRET_FILE=/run/secrets/low-pass-oidc-client-secret',
   '-e', 'LOW_PASS_TURN_SECRET_FILE=/run/secrets/low-pass-turn-secret',
   '-e', `LOW_PASS_TURN_URLS=${turnUrls}`];
 function mount(source, destination) {
@@ -25,7 +31,7 @@ function mount(source, destination) {
   args.push('--mount', `type=bind,src=${source},dst=${destination},readonly`);
 }
 mount(resolve(root, '.secret/turn-secret'), '/run/secrets/low-pass-turn-secret');
-mount(resolve(root, '.secret/hosting-code'), '/run/secrets/low-pass-hosting-code');
+mount(oidcSecret, '/run/secrets/low-pass-oidc-client-secret');
 for (const file of ['connectivity.html', 'connectivity.js']) mount(resolve(directory, file), `/opt/low-pass/dist/${file}`);
 if (process.env.MULTIPLAYER_PREVIEW_FILE) {
   mount(resolve(root, process.env.MULTIPLAYER_PREVIEW_FILE), '/opt/low-pass/dist/multiplayer.html');

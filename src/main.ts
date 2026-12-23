@@ -35,6 +35,12 @@ let pausedFrom: 'playing' | 'ending' = 'playing';
 const key = new ReleaseKey();
 let multiplayer: MultiplayerApp | null = null;
 let openingMultiplayer = false;
+const reopenMultiplayer = new URL(location.href).searchParams.get('multiplayer') === '1';
+if (reopenMultiplayer) {
+  const url = new URL(location.href);
+  url.searchParams.delete('multiplayer');
+  history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
+}
 const multiplayerPreview = location.pathname === '/multiplayer.html';
 let invitation = takeInvitationLink(location.href, url => history.replaceState(history.state, '', url));
 let resumeSoloRendering: (() => void) | null = null;
@@ -87,20 +93,22 @@ function fail(error: unknown): void {
   void audio.pause();
 }
 
+function openMultiplayer(): void {
+  if (!world || multiplayer || openingMultiplayer || screen !== 'menu' && screen !== 'over') return;
+  openingMultiplayer = true; key.up();
+  void audio.pause(); audio.reset(); void audio.unlock();
+  void import('./app/multiplayer').then(({ MultiplayerApp }) => {
+    multiplayer = new MultiplayerApp(world!, settings, () => {
+      multiplayer = null; key.up(); prediction = null; preview = new Run(7, settings.terrain); setScreen('menu');
+      resumeSoloRendering?.();
+    }, warn, audio, invitation, () => key.up());
+    world!.engine.stopRenderLoop();
+    invitation = null;
+  }).catch(fail).finally(() => { openingMultiplayer = false; });
+}
+
 ui = new UI(settings, {
-  multiplayer() {
-    if (!world || multiplayer || openingMultiplayer || screen !== 'menu' && screen !== 'over') return;
-    openingMultiplayer = true; key.up();
-    void audio.pause(); audio.reset(); void audio.unlock();
-    void import('./app/multiplayer').then(({ MultiplayerApp }) => {
-      multiplayer = new MultiplayerApp(world!, settings, () => {
-        multiplayer = null; key.up(); prediction = null; preview = new Run(7, settings.terrain); setScreen('menu');
-        resumeSoloRendering?.();
-      }, warn, audio, invitation, () => key.up());
-      world!.engine.stopRenderLoop();
-      invitation = null;
-    }).catch(fail).finally(() => { openingMultiplayer = false; });
-  },
+  multiplayer: openMultiplayer,
   start() {
     if (!world || multiplayer || openingMultiplayer || (screen !== 'menu' && screen !== 'over')) return;
     try { run = new Run(crypto.getRandomValues(new Uint32Array(1))[0]!, settings.terrain); }
@@ -135,7 +143,9 @@ ui.show('loading');
 ui.multiplayerAvailable(multiplayerPreview, multiplayerPreview);
 if (!multiplayerPreview) {
   void new RoomClient().capabilities().then(status => {
-    ui?.multiplayerAvailable(status.multiplayer && status.rooms === true && status.signaling === true && status.turn === true);
+    const available = status.multiplayer && status.rooms === true && status.signaling === true && status.turn === true;
+    ui?.multiplayerAvailable(available);
+    if (reopenMultiplayer && available) document.querySelector<HTMLButtonElement>('#private-flight')?.click();
     if (!status.multiplayer && invitation) warn('Private flights are unavailable on this server. Solo play is unaffected.');
   }).catch(() => warn('Private flight availability could not be checked. Solo play is unaffected.'));
 }
@@ -192,6 +202,7 @@ async function bootstrap(): Promise<void> {
   view.update(run, run.pose, null, 1 / 60);
   view.render();
   setScreen('menu');
+  if (reopenMultiplayer) openMultiplayer();
   const renderSolo = () => {
     if (screen === 'error') return;
     try {

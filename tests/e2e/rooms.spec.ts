@@ -1,23 +1,25 @@
 import { test, expect } from '@playwright/test';
 import { roomService } from '../helpers/room-service.js';
+import { authenticateTestHost } from '../helpers/e2e-host-auth.js';
 
 test('two isolated browsers use private rooms without sharing capabilities or changing local records', async ({ browser }) => {
-  const fixture = await roomService(), { code, origin, warnings } = fixture;
+  const fixture = await roomService(), { origin, warnings } = fixture;
   const host = await browser.newContext(), guest = await browser.newContext();
   try {
+    expect(await authenticateTestHost(host, fixture)).toBe(true);
     const hostPage = await host.newPage(), guestPage = await guest.newPage();
     const errors: string[] = [];
     for (const page of [hostPage, guestPage]) page.on('pageerror', error => errors.push(error.message));
     await Promise.all([hostPage.goto(origin + '/room-fixture'), guestPage.goto(origin + '/room-fixture')]);
-    const created = await hostPage.evaluate(async accessCode => {
+    const created = await hostPage.evaluate(async () => {
       localStorage.setItem('low-pass.records.v1', 'host-existing-records');
       const grant = await (await fetch('/api/multiplayer/host-authorizations', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accessCode }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
       })).json();
       const response = await fetch('/api/multiplayer/rooms', { method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${grant.capability}` }, body: '{}' });
       return { status: response.status, body: await response.json() };
-    }, code);
+    });
     expect(created.status).toBe(201);
     const joined = await guestPage.evaluate(async invitation => {
       localStorage.setItem('low-pass.records.v1', 'guest-existing-records');

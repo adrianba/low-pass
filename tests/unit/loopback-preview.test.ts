@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { loopbackPreview } from '../helpers/loopback-preview.js';
 
-describe('private-code preview destination', () => {
-  it('accepts only the declared loopback page before a test reads a real hosting code', () => {
+describe('loopback preview destination', () => {
+  it('accepts only the declared loopback page before external browser tests run', () => {
     expect(loopbackPreview(undefined, '/room-controls.html')).toBeUndefined();
     expect(loopbackPreview('http://localhost:8080/room-controls.html', '/room-controls.html'))
       .toBe('http://localhost:8080/room-controls.html');

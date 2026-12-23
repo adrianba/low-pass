@@ -10,7 +10,7 @@ export class GuestRoomPanel {
     root.classList.add('room-controls');
     root.innerHTML = `
       <h1>Join a private room</h1>
-      <p>Ask your friend for their room invitation. You do not need their hosting access code.</p>
+      <p>Ask your friend for their room invitation. Only the host needs to sign in.</p>
       <form id="guest-join">
         <label for="guest-invitation">Room invitation</label>
         <input id="guest-invitation" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" required aria-describedby="guest-invitation-note">

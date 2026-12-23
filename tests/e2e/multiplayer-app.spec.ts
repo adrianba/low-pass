@@ -1,12 +1,15 @@
 import { test, expect } from '@playwright/test';
 import type { CDPSession } from '@playwright/test';
-import { readFile, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { writeFile } from 'node:fs/promises';
 import { roomService } from '../helpers/room-service.js';
 import { loopbackPreview } from '../helpers/loopback-preview.js';
+import { authenticateTestHost } from '../helpers/e2e-host-auth.js';
 
 const route = process.env.MULTIPLAYER_ROUTE ?? 'direct';
-async function applicationService() {
+type ApplicationTestServer = {
+  origin: string; authenticate?: () => Promise<{ name: string; value: string }>; close: () => Promise<void>;
+};
+async function applicationService(): Promise<ApplicationTestServer> {
   const external = loopbackPreview(process.env.MULTIPLAYER_URL, '/multiplayer.html');
   if (!['direct', 'auto', 'udp', 'tcp', 'tls'].includes(route) ||
     route !== 'direct' && (!external || process.env.LOW_PASS_LIVE_TURN !== '1')) {
@@ -14,7 +17,6 @@ async function applicationService() {
   }
   return external ? {
     origin: new URL(external).origin,
-    code: (await readFile(resolve('.secret/hosting-code'), 'utf8')).trim(),
     close: async () => {},
   } : roomService({ multiplayerApp: true });
 }
@@ -37,6 +39,7 @@ test('multiplayer storage failure warns without blocking room controls or changi
     quality: 'low', assist: false, muted: true, volume: 0.5, terrain: 'green-valley',
   } });
   try {
+    test.skip(!await authenticateTestHost(context, server), 'External host flows require an operator Microsoft account.');
     await page.addInitScript(solo => {
       localStorage.setItem('low-pass.records.v1', solo);
       const getItem = Storage.prototype.getItem;
@@ -53,8 +56,6 @@ test('multiplayer storage failure warns without blocking room controls or changi
     await expect(page.locator('#match-setup-records [data-records="scores"]')).toBeVisible();
     await expect(page.locator('#match-setup-records [data-records="scores"]')).toHaveText('No completed multiplayer scores yet.');
     await page.keyboard.press('Space');
-    try { await page.getByLabel('Hosting access code', { exact: true }).fill(server.code); }
-    catch { throw new Error('Could not enter the private hosting code; input details withheld.'); }
     await page.getByRole('button', { name: 'CREATE ROOM', exact: true }).click();
     await expect.poll(async () => /multiplayer\.html#join=/.test(await page.locator('#host-link').inputValue())).toBe(true);
     await expect(page.locator('#match-exit')).toBeInViewport({ ratio: 1 });
@@ -72,9 +73,14 @@ test(connectionOnly ? 'application shows the selected connection through flight 
   : `opt-in ${terrain} application plays on the real canvas and restores solo${interrupted ? ' after survivor disconnect' : ''}`, async ({ browser }, info) => {
   test.setTimeout(240_000);
   const server = await applicationService();
+  if (!server.authenticate) {
+    await server.close();
+    test.skip(true, 'External host flows require an operator Microsoft account.');
+  }
   const guestBrowser = await browser.browserType().launch({ channel: info.project.name === 'edge' ? 'msedge' : 'chromium' });
   const contexts = await Promise.all([browser.newContext({ viewport: { width: 840, height: 732 }, deviceScaleFactor: 0.25 }),
     guestBrowser.newContext({ viewport: { width: 840, height: 732 }, deviceScaleFactor: 0.25 })]);
+  expect(await authenticateTestHost(contexts[0]!, server)).toBe(true);
   const pages = await Promise.all(contexts.map(context => context.newPage()));
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -191,8 +197,6 @@ test(connectionOnly ? 'application shows the selected connection through flight 
     const [host, guest] = [pages[0]!, pages[1]!];
     await host.goto(server.origin + '/multiplayer.html');
     await host.getByRole('button', { name: 'PRIVATE FLIGHT PREVIEW', exact: true }).click();
-    try { await host.getByLabel('Hosting access code', { exact: true }).fill(server.code); }
-    catch { throw new Error('Could not enter the private hosting code; input details withheld.'); }
     await host.getByRole('button', { name: 'CREATE ROOM', exact: true }).click();
     await expect.poll(async () => /multiplayer\.html#join=/.test(await host.locator('#host-link').inputValue())).toBe(true);
     try { await guest.goto(await host.locator('#host-link').inputValue()); }
@@ -228,8 +232,6 @@ test(connectionOnly ? 'application shows the selected connection through flight 
         await expect(page.locator('#match-role')).toBeEnabled();
         await page.unroute('**/api/multiplayer/room/ice');
       }
-      try { await host.getByLabel('Hosting access code', { exact: true }).fill(server.code); }
-      catch { throw new Error('Could not enter the private hosting code; input details withheld.'); }
       await host.getByRole('button', { name: 'CREATE ROOM', exact: true }).click();
       await expect.poll(async () => /multiplayer\.html#join=/.test(await host.locator('#host-link').inputValue())).toBe(true);
       try { await guest.getByLabel('Room invitation', { exact: true }).fill(await host.locator('#host-invitation').inputValue()); }

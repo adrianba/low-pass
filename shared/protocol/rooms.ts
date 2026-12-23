@@ -2,7 +2,6 @@ import { z } from 'zod';
 
 export const capability = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const participantId = z.string().regex(/^[A-Za-z0-9_-]{22}$/);
-export const hostRequest = z.strictObject({ accessCode: z.string().min(1).max(256) });
 export const invitationRequest = z.strictObject({
   invitation: z.string().trim().toUpperCase().regex(/^[A-HJ-NP-Z2-9]{4}-?[A-HJ-NP-Z2-9]{4}$/)
     .transform(value => value.replace('-', '')),

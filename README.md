@@ -24,13 +24,20 @@ at that path.
 ## First-release security and deployment
 
 Private multiplayer is intended for a small, trusted group, not anonymous public
-matchmaking. The hosting code is the root admission secret, **not a TURN password**:
-it authorizes a short-lived, one-use room-creation grant. A guest does not need
-that code; the guest needs the separate invitation and explicit host admission.
-Only an admitted member's random bearer capability can request short-lived TURN
-credentials. Generate the hosting code from cryptographically random bytes
-(for example, 32 bytes encoded as base64url), not a memorable phrase padded to
-meet the length check. Keep the hosting code separate from the TURN shared key.
+matchmaking. Hosts sign in with an allow-listed Microsoft personal account before
+creating a room; guests still use a separate invitation and explicit host
+admission, and do not sign in. Only an admitted member's random bearer capability
+can request short-lived TURN credentials.
+
+The server uses Microsoft's fixed consumer-accounts OIDC authority and validates
+the signed token, issuer, audience, nonce and consumer tenant. Authorization then
+uses the token's `email` claim because that is the confirmed product policy, even
+though Microsoft warns that the claim can be absent or change. Missing or
+unlisted email fails closed; the server does not log email addresses. Configure
+the Entra web redirect as `https://low-pass.biggsea.us/auth/callback` (or the
+exact public origin plus `/auth/callback` for another deployment). The client
+secret is a private mounted file, never an environment value. The OIDC callback
+uses `form_post`; keep request-body logging disabled at proxies and diagnostics.
 
 Coturn independently authenticates the issued HMAC credentials. Their embedded
 room/member names provide attribution, **not destination restrictions**: an
@@ -63,9 +70,9 @@ separately. Docker does not automatically restart a merely unhealthy container.
 The public capabilities endpoint reveals only availability flags and a reason,
 not relay URLs, secrets or proxy configuration. All mutating room requests and
 signaling upgrades require the configured Origin, but **Origin is not an
-authentication secret**: non-browser clients can forge it. Random capabilities,
-hosting-code verification, explicit admission and bounded rate/capacity limits
-provide the actual access controls. WebRTC encrypts gameplay in transit, including
+authentication secret**: non-browser clients can forge it. OIDC host sessions,
+random room capabilities, explicit admission and bounded rate/capacity limits
+provide the access controls. WebRTC encrypts gameplay in transit, including
 when relayed. Direct play can reveal peer network addresses to the other player.
 The host controls scores and simulation; this is not cheat-resistant competitive
 play, and browser-local records are not trusted server attestations.
@@ -104,9 +111,9 @@ The Node 26 server serves the production build. Fully loaded single-player play
 remains client-side, and the build also works with other static hosts. Multiplayer
 endpoints support opt-in private rooms, authenticated signaling and temporary
 TURN credentials. With healthy room, signaling and TURN configuration, the normal
-menu exposes **PRIVATE FLIGHT**. The host enters the private hosting code, shares
-the invitation, and explicitly admits the guest. Both choose **CONNECT LOBBY**
-and confirm readiness. A disabled/unavailable service leaves solo play usable.
+menu exposes **PRIVATE FLIGHT**. The host signs in, shares the invitation, and
+explicitly admits the guest. Both choose **CONNECT LOBBY** and confirm readiness.
+A disabled/unavailable service leaves solo play usable.
 Vite development/preview serves solo only; use the configured Node application
 for multiplayer. Standalone static hosting remains usable for solo; unavailable
 capability discovery warns without blocking it.
@@ -147,7 +154,9 @@ connections at the shutdown deadline with a warning.
 | `LOW_PASS_MULTIPLAYER_ENABLED` | `false` | `false`, or `true` to enable private flights with all settings below |
 | `LOW_PASS_PUBLIC_ORIGIN` | unset | Canonical HTTPS origin; HTTP loopback is allowed for local tests |
 | `LOW_PASS_TRUSTED_PROXY_CIDRS` | unset | Comma-separated explicit IP/CIDR ranges for the immediate proxy and trusted upstream proxies; universal `/0` ranges are rejected |
-| `LOW_PASS_HOSTING_CODE_FILE` | unset | Absolute private file outside the HTTP root; 32-256 printable ASCII characters, optionally followed by one newline |
+| `LOW_PASS_OIDC_CLIENT_ID` | unset | Entra application (client) UUID registered for personal Microsoft accounts |
+| `LOW_PASS_OIDC_CLIENT_SECRET_FILE` | unset | Absolute private file outside the HTTP root; 32-4096 printable ASCII characters, optionally followed by one newline |
+| `LOW_PASS_HOST_ALLOWED_EMAILS` | unset | Comma-separated list of 1-100 unique email addresses; missing/empty configuration disables multiplayer |
 | `LOW_PASS_TURN_URLS` | unset | Comma-separated explicit ICE URLs (up to eight), including at least one TURN URL; see below |
 | `LOW_PASS_TURN_SECRET_FILE` | unset | Absolute private file containing the same shared secret as coturn; 32-4096 printable non-space ASCII characters, optionally followed by one newline |
 
@@ -156,6 +165,11 @@ multiplayer flag is logged explicitly without echoing its value; capabilities
 report `configuration_error` and multiplayer readiness becomes 503 without
 taking down the application service. No secrets are needed for default solo-only serving.
 The former private 8081 listener has been removed; this is a single listener.
+`LOW_PASS_HOSTING_CODE_FILE` is ignored
+with a startup warning; remove it from deployment configuration. OIDC sessions
+are held in memory, use secure HttpOnly cookies in production, and expire after
+two idle hours. An open room or active game refreshes the timer; creating/closing
+a room and starting/ending a game reset it. A container restart ends all sessions.
 Missing/unreadable build output is fatal. Keep the build directory immutable
 while serving it; replace the container for releases rather than editing files.
 `npm run test:server` exercises real local HTTP and independently compiled ESM
@@ -166,6 +180,34 @@ startup/shutdown; these tests are also included in `npm test`.
 Deployment remains owned by the separate Ansible repository. The current
 deployment can keep `LOW_PASS_MULTIPLAYER_ENABLED=false`; nothing needs enabling
 for solo play or the local combat preview.
+
+Verify the existing Entra registration or create one:
+
+1. In the [Microsoft Entra admin center](https://entra.microsoft.com/), open
+   **Identity > Applications > App registrations > New registration**. Set
+   **Supported account types** to **Personal Microsoft accounts only**, then
+   register the app. Microsoft documents this [registration flow](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app).
+2. From the app's **Overview**, copy **Application (client) ID** for
+   `LOW_PASS_OIDC_CLIENT_ID`.
+3. Open **Authentication > Add a platform > Web** and add
+   `https://low-pass.biggsea.us/auth/callback`. For local backend testing, also
+   add `http://localhost:8080/auth/callback` and use that exact
+   `LOW_PASS_PUBLIC_ORIGIN`. See Microsoft's [redirect URI instructions](https://learn.microsoft.com/en-us/entra/identity-platform/how-to-add-redirect-uri).
+4. Under **Certificates & secrets > Client secrets**, select **New client
+   secret**. Record its expiry and copy its **Value** immediately; Entra does
+   not show that value again. Provision it as a private file outside the static
+   root, mounted read-only at the path configured by
+   `LOW_PASS_OIDC_CLIENT_SECRET_FILE`. Never commit it or paste it into chat.
+5. Set `LOW_PASS_HOST_ALLOWED_EMAILS` to the comma-separated account email
+   allow-list. An empty list deliberately disables multiplayer. The email claim
+   is mutable and is used for authorization by explicit product decision;
+   missing claims and non-listed addresses are denied. The real registration
+   and account must be tested before enabling production hosting.
+
+The app requests `openid email profile`. Keep callback request-body logging
+disabled because the form-post contains the authorization code. Microsoft
+returns from a different origin, so `/auth/callback` validates state, nonce and
+PKCE instead of applying the application's mutating-request Origin check.
 
 The production proxy contract is Cloudflare -> Traefik -> Node, with Node
 unpublished on an operator-managed Docker network. Traefik trusts Cloudflare's proxy
@@ -186,7 +228,7 @@ in URLs; member operations use `Authorization: Bearer <capability>`.
 
 | Endpoint under `/api/multiplayer/` | Purpose |
 | --- | --- |
-| `host-authorizations` | Verify the separately shared hosting access code; issue a one-use, source-bound grant |
+| `host-authorizations` | Require an authenticated allow-listed host session; issue a one-use, source-bound grant |
 | `rooms` | Consume that grant; create a room, host capability and separate `ABCD-EFGH` invitation |
 | `join` | Atomically reserve the guest slot using an invitation; issue a distinct guest capability |
 | `room/status` | Read the caller's own room and server-assigned role |
@@ -200,14 +242,15 @@ room, 60-second grants/pending admissions, five-minute invitations, 15-minute
 authenticated idle leases and an eight-hour absolute room lifetime. These room
 cleanup leases do **not** replace signaling's 15-second connection-recovery rule.
 Authentication, joining, room creation, member operations and global traffic
-have bounded rate limits; capacity/rate/expiry failures are explicit. Credentials
-and access codes must be excluded from proxy request-body/header logs.
+have bounded rate limits; capacity/rate/expiry failures are explicit. Keep
+`/auth/callback` request-body logging disabled and exclude cookies, authorization
+headers, invitations and credentials from proxy logs.
 
 Capabilities report `multiplayer: true` only when rooms, signaling and the TURN
 issuer are all available. Invalid optional settings or room
 maintenance failure leave static serving healthy. A declared secret file
 mistakenly placed in the static root is excluded from HTTP delivery, and room
-activation is rejected. No hosting code is supplied in the repository.
+activation is rejected.
 
 ### Authenticated signaling
 
@@ -279,7 +322,7 @@ of the game website's HTTP proxy.
 Mount the existing coturn shared secret read-only outside the asset root. The
 issuer uses its REST format: Unix-expiry-prefixed opaque participant username
 and Base64 HMAC-SHA1 password. Only temporary passwords reach the browser;
-neither the hosting access code nor coturn's permanent key does. Exclude request
+neither the OIDC client secret nor coturn's permanent key does. Exclude request
 authorization, response bodies and credential-bearing diagnostics from logs.
 
 The application-side file convention is `/run/secrets/low-pass-turn-secret`.
@@ -426,11 +469,16 @@ ongoing ping/pong probes. Reports contain candidate categories, numeric ICE
 errors, handshake state, RTT and verified payload hashes, never credentials,
 SDP or candidate addresses.
 
-The ignored `./.secret/turn-secret` supplies the existing relay key. Generate a
-separate local hosting code **once**, without printing it:
+The ignored `./.secret/turn-secret` supplies the existing relay key. This
+container harness uses the configured Microsoft consumer authority, so the Entra
+application must also allow the local web redirect
+`http://localhost:8080/auth/callback`. Set the client ID and allow-listed test
+email in the environment, and provide the matching client secret in
+`./.secret/oidc-client-secret` (never print or commit it):
 
 ```sh
-node --input-type=module -e 'import {randomBytes} from "node:crypto"; import {writeFileSync} from "node:fs"; writeFileSync(".secret/hosting-code",randomBytes(32).toString("base64url")+"\n",{mode:0o600,flag:"wx"});'
+# Export LOW_PASS_OIDC_CLIENT_ID and LOW_PASS_HOST_ALLOWED_EMAILS privately.
+# Keep .secret/oidc-client-secret owner-readable and outside all test outputs.
 npm run build:connectivity-preview
 docker build -t low-pass:connectivity-checkpoint .
 # Export LOW_PASS_TURN_URLS from private operator configuration first.
@@ -450,8 +498,9 @@ CONNECTIVITY_UPSTREAM_PORT=<published-port> node scripts/connectivity-proxy.mjs
 
 This loopback-only fixture proxy supplies a synthetic, fixed client identity to
 exercise the explicit proxy boundary; it is not production proxy configuration.
-It serves `http://localhost:8080/connectivity.html`. Enter the local hosting code
-from `.secret/hosting-code`, **not the TURN key**. Existing formation/combat
+It serves `http://localhost:8080/connectivity.html`. First sign in at
+`http://localhost:8080/` with an allow-listed account, then open the diagnostic.
+The OIDC secret and TURN key are separate mounted files. Existing formation/combat
 artifacts are mounted too when present. Stop only the previous local listener
 after the replacement backend is ready; do not stop unrelated containers.
 
@@ -469,11 +518,11 @@ LOW_PASS_LIVE_TURN=1 npx playwright test --project=chromium \
   --output /path/to/private-test-artifacts
 ```
 
-To exercise the already running page instead, also set
-`TEST_URL=http://localhost:8080` and
-`CONNECTIVITY_URL=http://localhost:8080/connectivity.html`.
-Tests reading the private local hosting code accept only the expected loopback
-preview URL, not a remote origin.
+The browser tests use a local fake OIDC provider and test-only session cookie.
+They do not read a production client secret. For the actual mounted diagnostic,
+use the browser sign-in flow above; automated tests against an external site
+that require host access are skipped unless an operator Microsoft account is
+available to the test setup.
 Only redacted summaries are retained. Do not enable network traces/HAR capture
 for live credential responses. A failed transport remains a failed test.
 
@@ -525,13 +574,15 @@ flight-spacing, release-window or scoring change was needed.
 
 ### Private-room controls checkpoint
 
-Reusable host controls now cover hosting-code entry, invitation expiry/copying,
+Reusable host controls now cover Microsoft sign-in/out (returning to the private
+room screen after sign-in), invitation expiry/copying,
 clipboard-denied manual copying, admission/decline, replacement invitations,
-refresh errors, and closing a room. The hosting input is cleared on submission
-and cancellation; capabilities remain in memory and never enter DOM state,
-URLs or browser storage. A bounded typed HTTP client is shared with the
+refresh errors, and closing a room. No client secret or host session token enters
+DOM state, URLs or browser storage; room capabilities also remain in memory.
+A bounded typed HTTP client is shared with the
 connectivity diagnostic. It validates responses, uses no-store/same-origin
-requests without cookies or redirects, and never automatically retries mutations.
+requests and sends the host session cookie only to same-origin endpoints; it
+never automatically retries mutations.
 
 Canceling a creation waits for its bounded outstanding response and closes any
 returned room. If the response is lost, the UI reports the uncertainty rather
@@ -546,10 +597,10 @@ closed-room states have clear messages. A canceled late successful join releases
 its reserved slot; an admitted guest leaving closes the room for both players.
 Host and guest reuse one role-checked membership lifecycle, and neither writes
 solo records or settings. Share links contain the invitation only, not query
-parameters, hosting codes or membership credentials.
+parameters or membership credentials.
 
-These controls are not yet integrated into the game menu or a playable lobby.
-To add their separate local preview to the existing diagnostic launcher:
+The host controls are integrated into the private multiplayer screen. To build
+their separate local fixture page for UI tests:
 
 ```sh
 npm run build:room-controls
@@ -558,8 +609,8 @@ npm run build:room-controls
 
 The launcher optionally mounts the generated `test-results/room-controls` files
 at `/room-controls.html`. `ROOM_CONTROLS_DIR` can select a stable copy outside
-test output directories. Use the separate local hosting code, never the TURN key.
-The preview clearly labels its incomplete gameplay integration and does not
+test output directories. Local automated tests sign in through a fake OIDC
+provider; deployed/manual checks use the Entra sign-in flow. The fixture does not
 change solo records, settings, terrain or the approved aircraft formation.
 Choose **Host** or **Join** in the preview. Both browser sessions must reach the
 same local service; a `localhost` link does not by itself connect another computer.
@@ -584,20 +635,17 @@ ready. Terrain changes invalidate readiness and transfer a new verified course.
 Mismatched builds are refused before course readiness. The diagnostic reports
 only redacted connection information and bounded progress/failure codes.
 
-To check the actual mounted lobby artifacts instead of injecting a fresh test
-bundle, run the opt-in direct/UDP/TCP/TLS cases against the loopback preview:
+To check the lobby UI with the local test service and, optionally, the deployed
+TURN key, run the direct/UDP/TCP/TLS cases:
 
 ```sh
-TEST_URL=http://localhost:8080 \
-ROOM_CONTROLS_URL=http://localhost:8080/room-controls.html \
 LOW_PASS_LIVE_TURN=1 npx playwright test --project=chromium \
   tests/e2e/room-controls.spec.ts -g 'opt-in deployed lobby readiness' \
   --output /path/to/private-test-artifacts
 ```
 
-This reads `.secret/hosting-code` internally, without printing it, and creates
-four rooms (the configured per-source ten-minute allowance). Do not run another
-rapid room-creation batch against the same service. Live traces stay disabled.
+The test uses a local fake OIDC provider and the configured TURN secret; it does
+not sign in to an external app. Live traces stay disabled.
 
 Direct Chromium and forced deployed UDP/TCP/TLS cases pass for this flow,
 including both full Canyon plans. This remains a connection/course checkpoint,
@@ -982,7 +1030,7 @@ readiness so an early pause cannot precede the recording. Redacted reports inclu
 the visible connection route. Preserve failed-run reports;
 do not increase gameplay bounds or repeatedly rerun until a failure disappears.
 
-To exercise the actual mounted application instead of the test-owned server:
+To smoke-test the mounted application instead of the test-owned server:
 
 ```sh
 TEST_URL=http://localhost:8080 \
@@ -990,8 +1038,10 @@ MULTIPLAYER_URL=http://localhost:8080/multiplayer.html \
 npx playwright test tests/e2e/multiplayer-app.spec.ts --project=chromium
 ```
 
-The external URL is restricted to the expected loopback path; this explicitly
-uses the ignored local hosting-code file. Direct is the default test route.
+The external URL is restricted to the expected loopback path. Solo and
+availability checks can use it; tests that create rooms use the local fake OIDC
+provider and skip when an external deployment URL is selected. Manually verify
+host sign-in against the mounted application in a browser. Direct is the default test route.
 For live relay, additionally set `LOW_PASS_LIVE_TURN=1` and
 `MULTIPLAYER_ROUTE=tls` (or `udp`/`tcp`). Non-direct tests require both the
 external local preview and explicit live opt-in. Traces/video are disabled;
@@ -1001,8 +1051,8 @@ only post-admission screenshots and redacted reports are retained.
 
 Use the same image/build on both current Windows Edge computers with graphics
 acceleration enabled. Keep both tabs visible; the host must remain open even
-after its aircraft is eliminated. The host enters the local hosting code, never
-the TURN secret. Share only the invitation with player 2, admit them, then select
+after its aircraft is eliminated. The host signs in with an allow-listed personal
+Microsoft account. Share only the invitation with player 2, admit them, then select
 **CONNECT LOBBY** on both sides. Start with automatic connectivity; separately
 exercise forced relay, including TLS on the configured 5349 listener. Do not
 infer relay use merely because automatic connection succeeded.
@@ -1030,8 +1080,8 @@ Reloading or closing the host is not recoverable host migration.
 Record the build, terrain, graphics setting, route, approximate game time and
 visible reason for any pause/freeze, plus whether both-ready resume works.
 Report visual/audio/readability problems as well as score disagreement.
-Do not share invitations, hosting codes, credential responses, SDP or candidate
-addresses; do not capture network HARs or credential-bearing browser traces.
+Do not share invitations, credential responses, SDP or candidate addresses; do
+not capture network HARs or credential-bearing browser traces.
 This is a reusable review checklist, not a demand to repeat the already-reported
 successful separate-PC, all-terrain play. Assess software-rendered failures
 alongside target-browser feedback rather than treating them as automatic Edge

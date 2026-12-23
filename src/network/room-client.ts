@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { admissionRequest, capability, createdRoom, hostAuthorization, hostRequest, invitationRequest,
+import { admissionRequest, capability, createdRoom, hostAuthorization, invitationRequest,
   roomCapabilities, roomInvitation, roomMembership, roomStatus } from '../../shared/protocol/rooms.js';
 import { iceConfiguration } from '../../shared/protocol/ice.js';
 
@@ -7,7 +7,7 @@ export const ROOM_REQUEST_TIMEOUT_MS = 10_000;
 export const ICE_CLOCK_RETRY_MS = 31_000;
 const MAX_RESPONSE_BYTES = 16 * 1024;
 const messages = {
-  invalid_hosting_code: 'The hosting access code was not accepted. It is separate from a room invitation.',
+  unauthenticated: 'Sign in with an allowed Microsoft account before creating a room.',
   invalid_invitation: 'That invitation is invalid or no longer available. Ask the host for a new one.',
   invitation_expired: 'That invitation has expired. Ask the host for a new one.',
   room_full: 'This room already has its second player.',
@@ -82,7 +82,8 @@ async function json(response: Response): Promise<unknown> {
 /** Same-origin, memory-only credentials; no automatic retries of mutating requests. */
 export class RoomClient {
   constructor(private readonly request: typeof fetch = globalThis.fetch.bind(globalThis)) {}
-  private async send<T>(path: string, schema: z.ZodType<T>, body?: unknown, credential?: string, signal?: AbortSignal): Promise<T> {
+  private async send<T>(path: string, schema: z.ZodType<T>, body?: unknown, credential?: string, signal?: AbortSignal,
+    credentials: RequestCredentials = 'omit'): Promise<T> {
     if (credential !== undefined && !capability.safeParse(credential).success) throw new RoomClientError('invalid_capability');
     const controller = new AbortController();
     const abort = () => controller.abort(new RoomClientError('cancelled'));
@@ -95,7 +96,7 @@ export class RoomClient {
         method: body === undefined ? 'GET' : 'POST', body: body === undefined ? undefined : JSON.stringify(body),
         headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
           ...(credential ? { Authorization: `Bearer ${credential}` } : {}) },
-        cache: 'no-store', credentials: 'omit', redirect: 'error', signal: controller.signal,
+        cache: 'no-store', credentials, redirect: 'error', signal: controller.signal,
         keepalive: path === 'room/leave',
       });
       const value: unknown = response.status === 204 ? null : await json(response);
@@ -117,10 +118,8 @@ export class RoomClient {
     }
   }
   capabilities(signal?: AbortSignal) { return this.send('capabilities', roomCapabilities, undefined, undefined, signal); }
-  authorize(accessCode: string) {
-    const parsed = hostRequest.safeParse({ accessCode });
-    if (!parsed.success) return Promise.reject(new RoomClientError('invalid_request'));
-    return this.send('host-authorizations', hostAuthorization, parsed.data);
+  authorize() {
+    return this.send('host-authorizations', hostAuthorization, {}, undefined, undefined, 'same-origin');
   }
   async create(credential: string) {
     try { return await this.send('rooms', createdRoom, {}, credential); }

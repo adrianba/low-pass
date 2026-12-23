@@ -1,4 +1,4 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import type { Role } from '../shared/protocol/limits.js';
 import type { RoomView } from '../shared/protocol/rooms.js';
@@ -32,12 +32,8 @@ export class RoomStore {
   private readonly members = new Map<string, string>();
   private readonly revoked = new Map<string, { reason: string; until: number }>();
   private readonly listeners = new Set<(notice: RoomNotice) => void>();
-  private readonly accessDigest: Buffer;
   private lastTime = -Infinity;
-  constructor(accessDigest: string, private readonly clock: () => number = () => performance.now()) {
-    if (!/^[a-f0-9]{64}$/.test(accessDigest)) throw new Error('Invalid hosting-code digest.');
-    this.accessDigest = Buffer.from(accessDigest, 'hex');
-  }
+  constructor(private readonly clock: () => number = () => performance.now()) {}
   private now(): number {
     const now = this.clock();
     if (!Number.isFinite(now) || now < this.lastTime) throw new Error('Room clock must be monotonic.');
@@ -52,10 +48,8 @@ export class RoomStore {
   private notify(room: Room, kind: RoomNotice['kind'], reason?: string): void {
     for (const listener of this.listeners) listener({ roomId: room.id, kind, reason });
   }
-  authorize(accessCode: string, source: string) {
+  authorize(source: string) {
     this.sweep();
-    const candidate = Buffer.from(hashSecret(accessCode), 'hex');
-    if (!timingSafeEqual(candidate, this.accessDigest)) throw new RoomError('invalid_hosting_code', 401);
     if (this.grants.size >= ROOM_LIMITS.grants ||
       [...this.grants.values()].filter(g => g.source === source).length >= ROOM_LIMITS.grantsPerSource) throw new RoomError('capacity', 503);
     const credential = token();
@@ -198,6 +192,6 @@ export class RoomStore {
   close(): void {
     this.listeners.clear();
     for (const room of [...this.rooms.values()]) this.closeRoom(room, 'service_stopped');
-    this.grants.clear(); this.revoked.clear(); this.accessDigest.fill(0);
+    this.grants.clear(); this.revoked.clear();
   }
 }

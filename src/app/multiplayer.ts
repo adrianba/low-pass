@@ -360,6 +360,7 @@ export class MultiplayerApp {
     if (this.match) {
       if (!this.active) return;
       const match = this.match, next = match.display;
+      this.reportHostGameActivity(['countdown', 'playing', 'ending', 'pausing', 'paused', 'recovering'].includes(match.phase));
       this.sound.setActive((match.phase === 'playing' || match.phase === 'ending') && !document.hidden && document.hasFocus());
       if (this.root.dataset.phase !== match.phase) this.clearInput();
       this.root.dataset.phase = match.phase;
@@ -551,6 +552,7 @@ export class MultiplayerApp {
     try { this.recordMatch(); }
     catch (error) { this.fail(error); }
     this.records.finish('left');
+    this.reportHostGameActivity(false);
     this.sound.reset(); this.audio.configure(this.settings);
     this.radio.close();
     this.active = false; clearInterval(this.timer); cancelAnimationFrame(this.animation);
@@ -563,5 +565,8 @@ export class MultiplayerApp {
     this.root.remove(); this.world.configure(this.settings.quality); this.world.setTerrain(this.settings.terrain); this.world.reset();
     delete this.app.dataset.multiplayer; this.sessionName.textContent = 'SOLO TRAINING RANGE';
     this.leave();
+  }
+  private reportHostGameActivity(gameInProgress: boolean): void {
+    if (this.panel instanceof HostRoomPanel) this.panel.reportGameActivity(gameInProgress);
   }
 }

@@ -8,6 +8,7 @@ async function main(): Promise<void> {
     return;
   }
   const config = readServiceConfig(process.env);
+  for (const warning of config.warnings) console.warn(warning);
   if (config.multiplayer.status === 'unavailable') {
     console.error('Multiplayer unavailable:', config.multiplayer.message);
   }

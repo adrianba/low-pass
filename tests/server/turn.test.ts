@@ -10,31 +10,32 @@ import { TURN_LIMITS, TurnCredentials } from '../../server/turn-credentials.js';
 import { iceConfiguration, iceUrl } from '../../shared/protocol/ice.js';
 import { assetFixture } from './fixtures.js';
 
-const accessCode = 'dummy-hosting-code-for-turn-tests-only';
 const secret = 'dummy-shared-coturn-secret-for-local-tests-only';
 const urls = ['stun:relay.example:3478', 'turn:relay.example:3478?transport=udp', 'turns:relay.example:5349?transport=tcp'];
 const origin = 'https://turn-api.example';
-let staticRoot: string, privateRoot: string, hostingFile: string, turnFile: string;
+let staticRoot: string, privateRoot: string, oidcSecretFile: string, turnFile: string;
 const services: ApplicationService[] = [];
 beforeAll(async () => {
   staticRoot = await assetFixture(); privateRoot = await mkdtemp(join(tmpdir(), 'low-pass-turn-test-'));
-  hostingFile = join(privateRoot, 'hosting-code'); turnFile = join(privateRoot, 'relay-key');
-  await writeFile(hostingFile, accessCode + '\n', { mode: 0o600 });
+  oidcSecretFile = join(privateRoot, 'oidc-client-secret'); turnFile = join(privateRoot, 'relay-key');
+  await writeFile(oidcSecretFile, 'dummy-oidc-client-secret-for-local-tests-only\n', { mode: 0o600 });
   await writeFile(turnFile, secret + '\r\n', { mode: 0o600 });
 });
 afterEach(async () => { vi.restoreAllMocks(); await Promise.all(services.splice(0).map(service => service.close())); });
 afterAll(async () => { await rm(staticRoot, { recursive: true, force: true }); await rm(privateRoot, { recursive: true, force: true }); });
 const env = () => ({ LOW_PASS_STATIC_ROOT: staticRoot, LOW_PASS_MULTIPLAYER_ENABLED: 'true',
   LOW_PASS_PUBLIC_ORIGIN: origin, LOW_PASS_TRUSTED_PROXY_CIDRS: '127.0.0.1/32',
-  LOW_PASS_HOSTING_CODE_FILE: hostingFile, LOW_PASS_TURN_URLS: urls.join(','), LOW_PASS_TURN_SECRET_FILE: turnFile });
+  LOW_PASS_OIDC_CLIENT_ID: '00000000-0000-4000-8000-000000000000',
+  LOW_PASS_OIDC_CLIENT_SECRET_FILE: oidcSecretFile, LOW_PASS_HOST_ALLOWED_EMAILS: 'host@example.test',
+  LOW_PASS_TURN_URLS: urls.join(','), LOW_PASS_TURN_SECRET_FILE: turnFile });
 function members(store: RoomStore) {
-  const host = store.create(store.authorize(accessCode, 'source').capability, 'source');
+  const host = store.create(store.authorize('source').capability, 'source');
   const guest = store.join(host.invitation.replace('-', ''));
   return { host, guest, admit: () => store.admit(host.capability, guest.room.participantId, true) };
 }
 function issuer() {
   let monotonic = 0, wall = 1_800_000_000_000;
-  const store = new RoomStore(hashSecret(accessCode), () => monotonic), room = members(store), warnings: string[] = [];
+  const store = new RoomStore(() => monotonic), room = members(store), warnings: string[] = [];
   const service = new TurnCredentials({ urls, key: createSecretKey(Buffer.from(secret)) }, store,
     message => warnings.push(message), () => ({ wall, monotonic }));
   return { store, service, ...room, warnings, advance: (ms: number, wallMs = ms) => { monotonic += ms; wall += wallMs; } };

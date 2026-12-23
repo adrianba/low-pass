@@ -22,7 +22,7 @@ for (const [terrain, first] of [['green-valley', 0], ['river-canyon', 1]] as con
   test.setTimeout(360_000);
   const server = await roomService();
   const store = server.service.rooms!.store;
-  const host = store.create(store.authorize(server.code, 'match-host').capability, 'match-host');
+  const host = store.create(store.authorize('match-host').capability, 'match-host');
   const guest = store.join(host.invitation.replace('-', ''));
   store.admit(host.capability, guest.room.participantId, true);
   const contexts = await Promise.all([browser.newContext(), browser.newContext()]);

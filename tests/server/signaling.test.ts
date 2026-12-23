@@ -5,13 +5,11 @@ import { performance } from 'node:perf_hooks';
 import { WebSocket } from 'ws';
 import { ApplicationService } from '../../server/application.js';
 import { readServiceConfig } from '../../server/config.js';
-import { hashSecret } from '../../server/room-store.js';
 import { SignalingService, SIGNAL_LIMITS } from '../../server/signaling.js';
 import { serverSignal } from '../../shared/protocol/signaling.js';
 import type { ServerSignal } from '../../shared/protocol/signaling.js';
 import { assetFixture } from './fixtures.js';
 
-const secret = 'signaling-only-dummy-host-code-for-tests';
 const origin = 'https://signal-test.example';
 let staticRoot: string;
 const resources: Array<{ app: ApplicationService; signal: SignalingService; clients: WebSocket[] }> = [];
@@ -30,13 +28,15 @@ async function setup() {
   const warnings: string[] = [];
   const app = new ApplicationService({ ...readServiceConfig({}), staticRoot, port: 0, shutdownTimeoutMs: 50,
     multiplayer: { status: 'rooms', reason: 'not_implemented',
-      config: { origin, hostingDigest: hashSecret(secret), trustedProxyCidrs: ['127.0.0.1/32'] } } }, message => warnings.push(message));
+      config: { origin, hostAuth: { clientId: '00000000-0000-4000-8000-000000000000',
+        clientSecret: 'test-client-secret-value-32-chars', allowedEmails: [], origin },
+        trustedProxyCidrs: ['127.0.0.1/32'] } } }, message => warnings.push(message));
   app.signaling!.close();
   const signal = new SignalingService(app.server, app.rooms!, message => warnings.push(message), () => time);
   const clients: WebSocket[] = [];
   resources.push({ app, signal, clients });
   const url = `ws://127.0.0.1:${await app.listen()}/signal`, store = app.rooms!.store;
-  const host = store.create(store.authorize(secret, 'host').capability, 'host');
+  const host = store.create(store.authorize('host').capability, 'host');
   const guest = store.join(host.invitation.replace('-', ''));
   async function connect(credential?: string) {
     const ws = new WebSocket(url, { origin, headers: { 'X-Forwarded-For': '203.0.113.10' } });
@@ -214,7 +214,7 @@ describe('authenticated room-scoped WebSocket signaling', () => {
 
   it('isolates rooms and rejects malformed, binary and revoked authentication messages', async () => {
     const state = await setup();
-    const otherHost = state.store.create(state.store.authorize(secret, 'other').capability, 'other');
+    const otherHost = state.store.create(state.store.authorize('other').capability, 'other');
     const otherGuest = state.store.join(otherHost.invitation.replace('-', ''));
     state.store.admit(otherHost.capability, otherGuest.room.participantId, true);
     state.store.admit(state.host.capability, state.guest.room.participantId, true);

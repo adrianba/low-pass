@@ -1,13 +1,11 @@
 import { test, expect } from '@playwright/test';
 import { roomService } from '../helpers/room-service.js';
 import { loopbackPreview } from '../helpers/loopback-preview.js';
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { authenticateTestHost } from '../helpers/e2e-host-auth.js';
 
 async function applicationService() {
   const external = loopbackPreview(process.env.MULTIPLAYER_MENU_URL, '/');
-  return external ? { origin: new URL(external).origin, code: (await readFile(resolve('.secret/hosting-code'), 'utf8')).trim(),
-    close: async () => {} } : roomService();
+  return external ? { origin: new URL(external).origin, close: async () => {} } : roomService();
 }
 
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
@@ -15,16 +13,26 @@ const stored = JSON.stringify({ version: 1, scores: [], settings: {
   quality: 'low', assist: false, muted: true, volume: 0.5, terrain: 'green-valley',
 } });
 
+test('host sign-in returns directly to the private room screen', async ({ browser }) => {
+  const server = await roomService(), context = await browser.newContext(), page = await context.newPage();
+  try {
+    await page.goto(server.origin + '/');
+    await page.getByRole('button', { name: 'PRIVATE FLIGHT', exact: true }).click();
+    await page.getByRole('button', { name: 'SIGN IN WITH MICROSOFT', exact: true }).click();
+    await expect(page.locator('#host-email')).toHaveText('Signed in as pilot@example.test.', { timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'CREATE ROOM', exact: true })).toBeVisible({ timeout: 30_000 });
+  } finally { await context.close(); await server.close(); }
+});
+
 test('configured production menu opens private rooms and consumes root invitation fragments', async ({ browser }) => {
   const server = await applicationService();
   const host = await browser.newContext(), guest = await browser.newContext();
   try {
+    test.skip(!await authenticateTestHost(host, server), 'External host flows require an operator Microsoft account.');
     for (const context of [host, guest]) await context.addInitScript(value => localStorage.setItem('low-pass.records.v1', value), stored);
     const hostPage = await host.newPage(), guestPage = await guest.newPage();
     await hostPage.goto(server.origin + '/');
     await hostPage.getByRole('button', { name: 'PRIVATE FLIGHT', exact: true }).click();
-    try { await hostPage.getByLabel('Hosting access code', { exact: true }).fill(server.code); }
-    catch { throw new Error('Could not enter the private hosting code; input details withheld.'); }
     await hostPage.getByRole('button', { name: 'CREATE ROOM', exact: true }).click();
     await expect.poll(async () => (await hostPage.locator('#host-link').inputValue()).startsWith(`${server.origin}/#join=`)).toBe(true);
     const invitation = await hostPage.locator('#host-link').inputValue();

@@ -42,32 +42,32 @@ describe('typed private room client', () => {
     await vi.advanceTimersByTimeAsync(ICE_CLOCK_RETRY_MS);
     expect(request).toHaveBeenCalledOnce(); expect(vi.getTimerCount()).toBe(0);
   });
-  it('uses same-origin no-store requests without cookie credentials, redirects or credential URLs', async () => {
+  it('sends host authorization with same-origin cookies and keeps room capabilities out of URLs', async () => {
     const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ capability: credential, expiresInMs: 60000 }))
       .mockResolvedValueOnce(Response.json({ capability: credential, room, invitation: 'ABCD-EFGH' }))
       .mockResolvedValueOnce(Response.json({ capability: credential, room: { ...room, role: 'guest' } }))
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
     const client = new RoomClient(request);
-    await client.authorize('test-hosting-access-code');
+    await client.authorize();
     expect((await client.create(credential)).room).toEqual(room);
     await client.join(' abcd-efgh ');
     await client.leave(credential);
     expect(request.mock.calls.map(call => call[0])).toEqual(['/api/multiplayer/host-authorizations',
       '/api/multiplayer/rooms', '/api/multiplayer/join', '/api/multiplayer/room/leave']);
-    expect(request.mock.calls[0]![1]).toMatchObject({ body: '{"accessCode":"test-hosting-access-code"}',
-      credentials: 'omit', redirect: 'error', cache: 'no-store' });
+    expect(request.mock.calls[0]![1]).toMatchObject({ body: '{}',
+      credentials: 'same-origin', redirect: 'error', cache: 'no-store' });
     expect(request.mock.calls[1]![1]?.headers).toHaveProperty('Authorization', `Bearer ${credential}`);
     expect(request.mock.calls[2]![1]?.body).toBe('{"invitation":"ABCDEFGH"}');
     expect(request.mock.calls[3]![1]?.keepalive).toBe(true);
   });
   it('validates responses and inputs, and never echoes an arbitrary server error or body', async () => {
-    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ error: 'invalid_hosting_code' }, { status: 401 }))
+    const request = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ error: 'unauthenticated' }, { status: 401 }))
       .mockResolvedValueOnce(Response.json({ error: 'private-value-from-server' }, { status: 503 }))
       .mockResolvedValueOnce(Response.json({ capability: credential, room, extra: 'private-value' }))
       .mockResolvedValueOnce(new Response('private-value', { headers: { 'Content-Type': 'text/html' } }));
     const client = new RoomClient(request);
-    await expect(client.authorize('wrong')).rejects.toMatchObject({ code: 'invalid_hosting_code' });
-    await expect(client.authorize('wrong')).rejects.toMatchObject({ code: 'service_error' });
+    await expect(client.authorize()).rejects.toMatchObject({ code: 'unauthenticated' });
+    await expect(client.authorize()).rejects.toMatchObject({ code: 'service_error' });
     await expect(client.status(credential)).rejects.toMatchObject({ code: 'invalid_response' });
     await expect(client.status(credential)).rejects.toMatchObject({ code: 'invalid_response' });
     await expect(client.join('not-a-code')).rejects.toMatchObject({ code: 'invalid_request' });

@@ -57,6 +57,8 @@ can overwrite the system browser. Chromium-only results are not Edge validation.
 | `src/rendering/target-model.ts`, `target-*.ts` | Cached tank/radar/SAM models and reversible wreck visuals |
 | `src/rendering/combat-effects.ts` | Flying missiles, smoke, and explosions |
 | `src/ui/`, `src/input/` | Screens, instruments, projected impact reticle, key gating |
+| `server/host-auth.ts`, `server/room-config.ts` | Microsoft consumer OIDC, host allow-list and bounded in-memory sessions |
+| `src/network/host-auth-client.ts`, `src/ui/host-room.ts` | Host sign-in/out and room/game activity refresh |
 | `src/audio/`, `src/storage/` | Gesture-unlocked audio; validated, versioned local records |
 | `src/main.ts` | Fixed-step loop, interpolation, screen transitions, persistence wiring |
 
@@ -182,6 +184,17 @@ can overwrite the system browser. Chromium-only results are not Edge validation.
   scores. Explicitly invalid terrain IDs warn and recover only that field.
 - Preserve the deployment origin: browser storage is origin/profile-specific,
   not a Docker volume. Never silently reset records for a gameplay adjustment.
+- Host creation requires a Microsoft personal-account OIDC session; solo play
+  and guest joining remain public. Keep the authority fixed to the consumer
+  tenant, validate issuer/audience/nonce/tenant, and fail closed when the email
+  claim is missing or outside `LOW_PASS_HOST_ALLOWED_EMAILS`. The product
+  explicitly uses Microsoft's mutable email claim for this allow-list; never log
+  it or describe it as a verified identity.
+- Keep the OIDC client secret in its mounted private file. Preserve PKCE, state,
+  nonce, one-use callback transactions and `form_post`; the IdP callback cannot
+  use the site's Origin check. Sessions are in-memory and two-hour idle-limited;
+  refresh them while a room or game is active, resetting on room/game lifecycle
+  transitions. Missing/empty host allow-lists disable multiplayer, not solo.
 
 ## Assets and validation
 

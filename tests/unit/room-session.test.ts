@@ -45,13 +45,13 @@ describe('private room membership lifecycle', () => {
       expect(api.leave).not.toHaveBeenCalled();
     });
   it.each(['rate_limited', 'turn_unavailable'] as const)('clears obsolete %s errors on leave but preserves new cleanup failures', async code => {
-    const { room, api } = setup(); await room.check(); await room.create('dummy-hosting-code');
+    const { room, api } = setup(); await room.check(); await room.create();
     api.status.mockRejectedValueOnce(new RoomClientError(code));
     await room.refresh(); expect(room.state.error).toBe(new RoomClientError(code).message);
     const leaving = room.leave();
     expect(room.state.error).toBeNull();
     await leaving; expect(room.state.error).toBeNull();
-    await room.create('dummy-hosting-code');
+    await room.create();
     api.status.mockRejectedValueOnce(new RoomClientError(code)); await room.refresh();
     api.leave.mockRejectedValueOnce(new RoomClientError('network'));
     await room.leave();
@@ -59,8 +59,8 @@ describe('private room membership lifecycle', () => {
   });
   it('gates hosting, admits only the current pending participant and exposes no bearer credentials', async () => {
     const { room, api } = setup();
-    await room.create('dummy-hosting-code'); expect(api.authorize).not.toHaveBeenCalled();
-    await room.check(); await room.create('dummy-hosting-code');
+    await room.create(); expect(api.authorize).not.toHaveBeenCalled();
+    await room.check(); await room.create();
     expect(room.state.invitation).toBe('ABCD-EFGH');
     expect(JSON.stringify(room.state)).not.toContain(credential);
     room.state.room!.roomId = 'mutated';
@@ -78,7 +78,7 @@ describe('private room membership lifecycle', () => {
     const { room, api } = setup(); await room.check();
     let release!: (value: Awaited<ReturnType<typeof api.create>>) => void;
     api.create.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
-    const creating = room.create('dummy-hosting-code');
+    const creating = room.create();
     await vi.advanceTimersByTimeAsync(0);
     const closing = room.leave();
     expect(room.state.closing).toBe(true); expect(room.state.invitation).toBeNull();
@@ -91,13 +91,13 @@ describe('private room membership lifecycle', () => {
     const { room, api } = setup(); await room.check();
     let release!: (value: Awaited<ReturnType<typeof api.authorize>>) => void;
     api.authorize.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
-    const creating = room.create('dummy-hosting-code'); await vi.advanceTimersByTimeAsync(0);
+    const creating = room.create(); await vi.advanceTimersByTimeAsync(0);
     const closing = room.leave(); release({ capability: credential, expiresInMs: 60000 });
     await Promise.all([creating, closing]);
     expect(api.create).not.toHaveBeenCalled(); expect(api.leave).not.toHaveBeenCalled();
   });
   it('ignores a stale poll after admission and stops retrying failed polls automatically', async () => {
-    const { room, api } = setup(); await room.check(); await room.create('dummy-hosting-code');
+    const { room, api } = setup(); await room.check(); await room.create();
     api.status.mockResolvedValueOnce({ room: { ...initial, state: 'pending', guestId: 'g'.repeat(22) } });
     await room.refresh();
     let release!: (value: { room: RoomView }) => void;
@@ -113,10 +113,10 @@ describe('private room membership lifecycle', () => {
     await vi.advanceTimersByTimeAsync(60_000); expect(api.status).toHaveBeenCalledTimes(count);
   });
   it('drops expired membership and reports unconfirmed cleanup instead of pretending success', async () => {
-    const { room, api } = setup(); await room.check(); await room.create('dummy-hosting-code');
+    const { room, api } = setup(); await room.check(); await room.create();
     api.status.mockRejectedValueOnce(new RoomClientError('room_expired'));
     await room.refresh(); expect(room.state.room).toBeNull(); expect(room.state.error).toContain('expired');
-    await room.create('dummy-hosting-code');
+    await room.create();
     api.leave.mockRejectedValueOnce(new RoomClientError('network'));
     await room.leave();
     expect(room.state.room).toBeNull(); expect(room.state.invitation).toBeNull();
@@ -125,7 +125,7 @@ describe('private room membership lifecycle', () => {
 
   it('joins as a guest without hosting privileges and follows admission', async () => {
     const { room, api } = setup('guest'); await room.check();
-    await room.create('not-a-host'); expect(api.authorize).not.toHaveBeenCalled();
+    await room.create(); expect(api.authorize).not.toHaveBeenCalled();
     await room.join('ABCD-EFGH');
     expect(room.state.room?.state).toBe('pending'); expect(room.state.room?.role).toBe('guest');
     await room.renew(); await room.admit(true);

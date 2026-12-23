@@ -1,19 +1,30 @@
 import { RoomSession } from '../network/room-session.js';
 import type { RoomSessionState } from '../network/room-session.js';
 import { invitationLink } from '../network/invitation-link.js';
+import { HostAuthClient, HostAuthClientError } from '../network/host-auth-client.js';
 
 export class HostRoomPanel {
   readonly session: RoomSession;
+  private readonly auth = new HostAuthClient();
+  private email: string | null = null;
+  private authError: string | null = null;
+  private gameInProgress = false;
+  private roomOpen = false;
+  private activityRequest: Promise<void> | null = null;
+  private activityQueued = false;
+  private readonly activityTimer: ReturnType<typeof setInterval>;
   private disposed = false;
   constructor(private readonly root: HTMLElement) {
     root.classList.add('room-controls');
     root.innerHTML = `
       <h1>Host a private room</h1>
-      <p>Share only the room invitation with your friend. Keep the hosting access code private.</p>
+      <p>Sign in with an allowed personal Microsoft account to host. Your guest only needs the room invitation and host approval.</p>
+      <section id="host-auth" aria-label="Host sign-in">
+        <button id="host-sign-in" type="button" class="primary">SIGN IN WITH MICROSOFT</button>
+        <p id="host-email"></p>
+        <button id="host-sign-out" type="button" class="secondary">SIGN OUT</button>
+      </section>
       <form id="host-create">
-        <label for="host-code">Hosting access code</label>
-        <input id="host-code" type="password" autocomplete="off" maxlength="256" required aria-describedby="host-code-note">
-        <p id="host-code-note">Use the separate hosting code, not a room invitation or the TURN secret.</p>
         <button id="host-submit" type="submit" class="primary">CREATE ROOM</button>
       </form>
       <section id="host-room" hidden aria-label="Private room">
@@ -40,15 +51,26 @@ export class HostRoomPanel {
       <button id="host-recheck" type="button" class="secondary">CHECK SERVICE AGAIN</button>
       <button id="host-cancel" type="button" class="secondary">CANCEL / CLOSE ROOM</button>
     `;
-    this.session = new RoomSession('host', () => this.render());
+    this.session = new RoomSession('host', () => {
+      this.render();
+      const roomOpen = this.session.state.room !== null;
+      if (roomOpen !== this.roomOpen) {
+        this.roomOpen = roomOpen;
+        void this.refreshActivity();
+      }
+    });
+    this.activityTimer = setInterval(() => {
+      if (this.email && (this.gameInProgress || this.roomOpen)) void this.refreshActivity();
+    }, 30_000);
     this.get<HTMLFormElement>('#host-create').onsubmit = event => {
       event.preventDefault();
-      const input = this.get<HTMLInputElement>('#host-code'), code = input.value;
-      input.value = '';
-      void this.session.create(code).then(() => {
-        if (!this.disposed) this.get(this.session.state.invitation ? '#host-invitation' : '#host-code').focus();
+      void this.session.create().then(() => {
+        if (this.session.state.error) void this.refreshAuth();
+        if (!this.disposed) this.get(this.session.state.invitation ? '#host-invitation' : '#host-submit').focus();
       });
     };
+    this.get('#host-sign-in').onclick = () => { location.assign('/auth/login'); };
+    this.get('#host-sign-out').onclick = () => { void this.signOut(); };
     this.get('#host-copy').onclick = () => { void this.copy(); };
     this.get('#host-copy-link').onclick = () => { void this.copy(true); };
     this.get('#host-admit').onclick = () => { void this.session.admit(true); };
@@ -58,6 +80,13 @@ export class HostRoomPanel {
     this.get('#host-recheck').onclick = () => { void this.check(); };
     this.get('#host-cancel').onclick = () => { void this.cancel(); };
     this.root.ownerDocument.addEventListener('keydown', this.keydown);
+    const callbackResult = new URL(location.href).searchParams.get('auth');
+    if (callbackResult) {
+      this.authError = callbackResult === 'denied'
+        ? 'This Microsoft account is not on the host allow list.' : 'Microsoft sign-in did not complete. Try again.';
+      const url = new URL(location.href); url.searchParams.delete('auth');
+      history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    }
     this.render(); void this.check();
   }
   private get<T extends HTMLElement = HTMLElement>(selector: string): T {
@@ -71,17 +100,70 @@ export class HostRoomPanel {
   }
   private async check() {
     await this.session.check();
-    if (!this.disposed && this.session.state.availability === 'available') this.get('#host-code').focus();
+    if (this.session.state.availability === 'available') await this.refreshAuth();
+    if (!this.disposed && this.session.state.availability === 'available') {
+      this.get(this.email ? '#host-submit' : '#host-sign-in').focus();
+    }
+  }
+  private async refreshAuth(): Promise<void> {
+    try {
+      const result = await this.auth.session();
+      this.email = result.authenticated ? result.email : null;
+      this.authError = null;
+      if (this.email && (this.gameInProgress || this.roomOpen)) void this.refreshActivity();
+    } catch (error) {
+      if (!(error instanceof HostAuthClientError)) throw error;
+      this.email = null; this.authError = error.message;
+    }
+    this.render();
+  }
+  private async signOut(): Promise<void> {
+    try {
+      await this.auth.logout();
+      this.email = null; this.authError = null;
+    } catch (error) {
+      if (!(error instanceof HostAuthClientError)) throw error;
+      this.authError = error.message;
+    }
+    this.render();
   }
   private readonly keydown = (event: KeyboardEvent) => {
     if (event.code === 'Escape' && !event.repeat && !event.defaultPrevented &&
       this.root.isConnected && this.root.getClientRects().length) { event.preventDefault(); void this.cancel(); }
   };
   private async cancel() {
-    this.get<HTMLInputElement>('#host-code').value = '';
     this.text('#host-copy-status', '');
     await this.session.leave();
-    if (!this.disposed) this.get('#host-code').focus();
+    if (!this.disposed) this.get(this.email ? '#host-submit' : '#host-sign-in').focus();
+  }
+  reportGameActivity(gameInProgress: boolean): void {
+    if (this.gameInProgress === gameInProgress) return;
+    this.gameInProgress = gameInProgress;
+    if (this.email) void this.refreshActivity();
+  }
+  private refreshActivity(): Promise<void> {
+    if (!this.email) return Promise.resolve();
+    if (this.activityRequest) {
+      this.activityQueued = true;
+      return this.activityRequest;
+    }
+    const request = this.auth.refreshActivity().then(() => {
+      this.authError = null;
+      this.render();
+    }).catch(error => {
+      if (!(error instanceof HostAuthClientError)) throw error;
+      this.authError = error.message;
+      this.render();
+    }).finally(() => {
+      if (this.activityRequest !== request) return;
+      this.activityRequest = null;
+      if (this.activityQueued) {
+        this.activityQueued = false;
+        void this.refreshActivity();
+      }
+    });
+    this.activityRequest = request;
+    return request;
   }
   private async copy(link = false) {
     const invitation = this.session.state.invitation;
@@ -101,10 +183,15 @@ export class HostRoomPanel {
     if (this.disposed) return;
     const state = this.session.state, room = state.room;
     this.root.dataset.roomState = state.closing ? 'closing' : room?.state ?? 'empty';
-    this.get('#host-create').hidden = room !== null || state.closing;
+    const signedIn = this.email !== null;
+    this.get('#host-create').hidden = room !== null || state.closing || !signedIn;
     this.get('#host-room').hidden = room === null;
     this.get('#host-invitation-controls').hidden = room?.state === 'admitted';
-    this.get<HTMLInputElement>('#host-code').disabled = state.busy || state.availability !== 'available';
+    this.get('#host-sign-in').hidden = signedIn;
+    this.get<HTMLButtonElement>('#host-sign-in').disabled = state.busy || state.availability !== 'available';
+    this.text('#host-email', signedIn ? `Signed in as ${this.email}.` : '');
+    this.get('#host-sign-out').hidden = !signedIn;
+    this.get<HTMLButtonElement>('#host-sign-out').disabled = state.busy;
     this.get<HTMLButtonElement>('#host-submit').disabled = state.busy || state.availability !== 'available';
     const input = this.get<HTMLInputElement>('#host-invitation');
     if (input.value !== (state.invitation ?? '')) { input.value = state.invitation ?? ''; this.text('#host-copy-status', ''); }
@@ -122,7 +209,7 @@ export class HostRoomPanel {
       ? `Invitation expires in about ${Math.ceil(room.invitationExpiresInMs / 1000)} seconds.`
       : room?.state === 'admitted' ? 'Invitations are disabled after admission.' : 'Create a new invitation to invite a friend.');
     this.text('#host-status', this.status(state));
-    this.text('#host-error', state.error ?? '');
+    this.text('#host-error', state.error ?? this.authError ?? '');
   }
   private status(state: RoomSessionState): string {
     if (state.closing) return 'Closing the room. Waiting for any outstanding request to finish.';
@@ -130,12 +217,14 @@ export class HostRoomPanel {
     if (state.room?.state === 'admitted') return 'Both players admitted. Each player can now choose CONNECT LOBBY.';
     if (state.room?.state === 'pending') return 'Player 2 is waiting for your admission.';
     if (state.room) return state.invitation ? 'Waiting for your friend to enter the invitation.' : 'Create a new invitation for your friend.';
-    return state.availability === 'available' ? 'Ready to create a private room.' : 'Private-room service unavailable. Solo play is unaffected.';
+    return state.availability !== 'available' ? 'Private-room service unavailable. Solo play is unaffected.'
+      : this.email ? 'Signed in. Ready to create a private room.'
+        : 'Sign in with an allowed personal Microsoft account to host.';
   }
   async dispose(): Promise<void> {
     if (this.disposed) return;
     this.disposed = true; this.root.ownerDocument.removeEventListener('keydown', this.keydown);
-    this.get<HTMLInputElement>('#host-code').value = '';
+    clearInterval(this.activityTimer);
     this.root.replaceChildren(); await this.session.dispose();
   }
 }

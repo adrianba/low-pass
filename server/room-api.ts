@@ -1,11 +1,13 @@
 import type { Request, RequestHandler } from 'express';
 import type { IncomingMessage } from 'node:http';
-import { admissionRequest, capability, emptyRequest, hostRequest, invitationRequest } from '../shared/protocol/rooms.js';
+import { admissionRequest, capability, emptyRequest, invitationRequest } from '../shared/protocol/rooms.js';
 import type { RoomConfig } from './room-config.js';
 import { ClientAddresses } from './client-address.js';
 import { RoomError, RoomStore } from './room-store.js';
 import { RoomLimits } from './room-limits.js';
 import { TurnCredentials, TURN_LIMITS } from './turn-credentials.js';
+import { HostAuthentication, HostAuthenticationError } from './host-auth.js';
+import type { Configuration } from 'openid-client';
 
 const paths = new Set(['/api/multiplayer/host-authorizations', '/api/multiplayer/rooms', '/api/multiplayer/join',
   '/api/multiplayer/room/status', '/api/multiplayer/room/admission', '/api/multiplayer/room/invitation', '/api/multiplayer/room/leave',
@@ -26,6 +28,7 @@ function body(request: Request): unknown {
 export class RoomApi {
   readonly store: RoomStore;
   readonly turn: TurnCredentials | null;
+  readonly authentication: HostAuthentication;
   private readonly addresses: ClientAddresses;
   private readonly limits = new RoomLimits();
   private readonly sweep: ReturnType<typeof setInterval>;
@@ -48,9 +51,11 @@ export class RoomApi {
       this.limits.take(`signal-member:${member.participantId}`, 256);
     }
   }
-  constructor(private readonly config: RoomConfig, warn: (message: string) => void) {
-    this.store = new RoomStore(config.hostingDigest);
+  constructor(private readonly config: RoomConfig, warn: (message: string) => void,
+    oidcConfiguration: Configuration | null = null) {
+    this.store = new RoomStore();
     this.addresses = new ClientAddresses(config.trustedProxyCidrs);
+    this.authentication = new HostAuthentication(config.hostAuth, warn, oidcConfiguration);
     this.turn = config.turn ? new TurnCredentials(config.turn, this.store, warn) : null;
     this.sweep = setInterval(() => {
       try { this.store.sweep(); this.limits.sweep(); this.turn?.checkClock(); }
@@ -78,9 +83,13 @@ export class RoomApi {
       const data = body(request);
       if (request.path === '/api/multiplayer/host-authorizations') {
         this.limits.take('host-global', 60); this.limits.take(`host:${source}`, 5);
-        const parsed = hostRequest.safeParse(data);
-        if (!parsed.success) throw new RoomError('invalid_request', 400);
-        response.status(201).json(this.store.authorize(parsed.data.accessCode, source)); return;
+        if (!emptyRequest.safeParse(data).success) throw new RoomError('invalid_request', 400);
+        try { this.authentication.authenticate(request); }
+        catch (error) {
+          if (!(error instanceof HostAuthenticationError)) throw error;
+          throw new RoomError(error.code, error.code === 'unauthenticated' ? 401 : 503);
+        }
+        response.status(201).json(this.store.authorize(source)); return;
       }
       if (request.path === '/api/multiplayer/join') {
         this.limits.take('join-global', 120); this.limits.take(`join:${source}`, 10);
@@ -123,5 +132,8 @@ export class RoomApi {
       response.status(error.status).json({ error: error.code });
     }
   };
-  close(): void { this.failed = true; clearInterval(this.sweep); this.turn?.close(); this.store.close(); this.limits.clear(); }
+  close(): void {
+    this.failed = true; clearInterval(this.sweep); this.turn?.close(); this.store.close();
+    this.authentication.close(); this.limits.clear();
+  }
 }

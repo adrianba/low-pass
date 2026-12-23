@@ -5,6 +5,7 @@ import { resolve, join } from 'node:path';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { roomService } from '../helpers/room-service.js';
+import { authenticateTestHost } from '../helpers/e2e-host-auth.js';
 import type {} from '../fixtures/rtc.js';
 
 declare global { interface Window {
@@ -99,7 +100,7 @@ for (const denied of [null, 'host', 'guest'] as const)
 test(`native radio carries audible push-to-talk and reconnects (${denied ?? 'neither'} microphone denied)`, async ({ playwright }, info) => {
   const server = await roomService();
   const store = server.service.rooms!.store;
-  const host = store.create(store.authorize(server.code, 'radio-host').capability, 'radio-host');
+  const host = store.create(store.authorize('radio-host').capability, 'radio-host');
   const guest = store.join(host.invitation.replace('-', ''));
   store.admit(host.capability, guest.room.participantId, true);
   const browser = await playwright.chromium.launch({ channel: info.project.name === 'edge' ? 'msedge' : 'chromium', args: mediaArgs });
@@ -175,6 +176,7 @@ test('application radio uses M with lobby controls focused and stops on key rele
   });
   const contexts = await Promise.all([browser.newContext({ viewport: { width: 840, height: 732 }, deviceScaleFactor: 0.25 }),
     otherBrowser.newContext({ viewport: { width: 840, height: 732 }, deviceScaleFactor: 0.25 })]);
+  expect(await authenticateTestHost(contexts[0]!, server)).toBe(true);
   const pages = await Promise.all(contexts.map(context => context.newPage()));
   const errors: string[] = [];
   try {
@@ -189,7 +191,6 @@ test('application radio uses M with lobby controls focused and stops on key rele
       await page.locator('#match-route').selectOption('direct');
     }
     const h = pages[0]!, g = pages[1]!;
-    await h.getByLabel('Hosting access code', { exact: true }).fill(server.code);
     await h.getByRole('button', { name: 'CREATE ROOM', exact: true }).click();
     await expect(h.locator('#host-link')).not.toHaveValue('');
     const invitation = new URL(await h.locator('#host-link').inputValue()).hash.slice('#join='.length);

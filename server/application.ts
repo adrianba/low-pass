@@ -5,6 +5,9 @@ import type { ServiceConfig } from './config.js';
 import { compress, httpErrors, securityHeaders, staticFiles, validateStaticRoot } from './static.js';
 import { RoomApi } from './room-api.js';
 import { SignalingService } from './signaling.js';
+import type { Configuration } from 'openid-client';
+
+export interface ApplicationOptions { oidcConfiguration?: Configuration | null }
 
 export class ApplicationService {
   private closing: Promise<void> | null = null;
@@ -19,9 +22,11 @@ export class ApplicationService {
     connectionsCheckingInterval: 1000,
   });
 
-  constructor(private readonly config: ServiceConfig, private readonly warn: (message: string) => void) {
+  constructor(private readonly config: ServiceConfig, private readonly warn: (message: string) => void,
+    options: ApplicationOptions = {}) {
     const root = validateStaticRoot(config.staticRoot);
-    this.rooms = config.multiplayer.status === 'rooms' ? new RoomApi(config.multiplayer.config, warn) : null;
+    this.rooms = config.multiplayer.status === 'rooms'
+      ? new RoomApi(config.multiplayer.config, warn, options.oidcConfiguration) : null;
     this.signaling = this.rooms ? new SignalingService(this.server, this.rooms, warn) : null;
     const app = express();
     app.disable('x-powered-by');
@@ -37,10 +42,12 @@ export class ApplicationService {
       let path: string;
       try { path = decodeURIComponent(request.path); }
       catch { response.status(400).json({ error: 'invalid_path' }); return; }
-      if (path === '/api' || path.startsWith('/api/') || path === '/signal' || path.startsWith('/signal/')) {
+      if (path === '/api' || path.startsWith('/api/') || path === '/signal' || path.startsWith('/signal/') ||
+        path === '/auth/callback') {
         bodyLimit(request, response, next);
       } else next();
     });
+    if (this.rooms) app.use(this.rooms.authentication.handle);
     if (this.rooms) app.use(this.rooms.handle);
     app.use((request, response, next) => {
       const path = decodeURIComponent(request.path);

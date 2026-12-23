@@ -8,6 +8,14 @@ below retain the implementation history; their earlier integration limitations
 are not the current feature inventory. Proposed budgets are not measured
 performance guarantees.
 
+**Current host authentication:** the original code/no-account decision recorded
+below is superseded. Room creation now requires Microsoft personal-account OIDC
+and a server-configured email allow-list; guests and solo players remain
+unauthenticated, and hosting codes are removed. The client secret is a private
+file, empty allow-lists disable multiplayer, and host sessions refresh during an
+open room or active game. See the README for current configuration and the
+operator gates for real Entra validation and Ansible deployment.
+
 **Current acceptance status:** the private, local-only application preview now
 connects room admission, native peers, host-authoritative courses and scoring,
 both aircraft, survivor spectating, shared pause/recovery, independent assistance,

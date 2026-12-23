@@ -8,6 +8,7 @@ export interface ServiceConfig {
   host: string;
   staticRoot: string;
   privateFiles?: readonly string[];
+  warnings: readonly string[];
   shutdownTimeoutMs: number;
   multiplayer: MultiplayerAvailability;
 }
@@ -44,8 +45,10 @@ export function readServiceConfig(env: NodeJS.ProcessEnv): ServiceConfig {
   return {
     host,
     staticRoot,
-    privateFiles: [env.LOW_PASS_HOSTING_CODE_FILE, env.LOW_PASS_TURN_SECRET_FILE]
+    privateFiles: [env.LOW_PASS_HOSTING_CODE_FILE, env.LOW_PASS_OIDC_CLIENT_SECRET_FILE, env.LOW_PASS_TURN_SECRET_FILE]
       .filter((path): path is string => !!path && isAbsolute(path)),
+    warnings: env.LOW_PASS_HOSTING_CODE_FILE === undefined ? [] :
+      ['LOW_PASS_HOSTING_CODE_FILE is ignored; host access now uses Microsoft sign-in.'],
     port: integer(env, 'LOW_PASS_SERVICE_PORT', 8080, 65535),
     shutdownTimeoutMs: integer(env, 'LOW_PASS_SHUTDOWN_TIMEOUT_MS', 5000, 30_000),
     multiplayer,

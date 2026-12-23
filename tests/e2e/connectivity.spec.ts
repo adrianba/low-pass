@@ -7,6 +7,7 @@ import { build } from 'vite';
 import { roomService } from '../helpers/room-service.js';
 import type {} from '../fixtures/connectivity.js';
 import { loopbackPreview } from '../helpers/loopback-preview.js';
+import { authenticateTestHost } from '../helpers/e2e-host-auth.js';
 
 // Real credential responses must never enter Playwright traces, HARs or videos.
 test.use({ trace: 'off', screenshot: 'off', video: 'off' });
@@ -22,12 +23,10 @@ test.beforeAll(async () => {
 
 async function exercise(browser: Browser, mode: Mode, info: TestInfo, live: boolean, soakMs = 0) {
   const external = loopbackPreview(process.env.CONNECTIVITY_URL, '/connectivity.html');
-  const server = external ? {
-    origin: new URL(external).origin,
-    code: (await readFile(resolve('.secret/hosting-code'), 'utf8')).trim(),
-    warnings: null, close: async () => {},
-  } : await roomService({ connectivity: true, turnFile: live ? resolve('.secret/turn-secret') : undefined });
+  if (external) test.skip(true, 'External host flows require an operator Microsoft account; live TURN uses the local test service.');
+  const server = await roomService({ connectivity: true, turnFile: live ? resolve('.secret/turn-secret') : undefined });
   const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+  expect(await authenticateTestHost(contexts[0]!, server)).toBe(true);
   const pages = await Promise.all(contexts.map(context => context.newPage()));
   const [host, guest] = [pages[0]!, pages[1]!], errors: string[] = [];
   const credentialExpiries: number[] = [];
@@ -45,13 +44,11 @@ async function exercise(browser: Browser, mode: Mode, info: TestInfo, live: bool
           }).catch(() => errors.push('unreadable_credential_expiry'));
         }
       });
-      if (!external) await page.route('**/connectivity.js', route => route.fulfill({ contentType: 'text/javascript', body: script }));
-      await page.goto(external ?? server.origin + '/connectivity.html');
+      await page.route('**/connectivity.js', route => route.fulfill({ contentType: 'text/javascript', body: script }));
+      await page.goto(server.origin + '/connectivity.html');
       await page.locator('#mode').selectOption(mode);
       await page.evaluate(() => localStorage.setItem('low-pass.records.v1', 'existing-local-records'));
     }
-    try { await host.locator('#access').fill(server.code); }
-    catch { throw new Error('Could not enter the hosting code; private input details withheld.'); }
     await host.locator('#host').click();
     await expect.poll(() => host.evaluate(() => window.connectivity.view().invitation)).not.toBeNull();
     const invitation = await host.evaluate(() => window.connectivity.view().invitation);
@@ -124,7 +121,7 @@ async function exercise(browser: Browser, mode: Mode, info: TestInfo, live: bool
     try {
       const reports = await Promise.all(pages.map(page => page.evaluate(() => window.connectivity?.report() ?? null)));
       const summary = { mode, live, elapsedMs: performance.now() - started,
-        fixtureDigest: external ? null : createHash('sha256').update(script).digest('hex'), observations,
+        fixtureDigest: createHash('sha256').update(script).digest('hex'), observations,
         credentialExpiries, reports, scriptErrors: errors };
       await writeFile(info.outputPath('redacted-connectivity.json'), JSON.stringify(summary, null, 2));
       await info.attach('redacted-connectivity', { body: Buffer.from(JSON.stringify(summary, null, 2)), contentType: 'application/json' });
