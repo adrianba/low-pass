@@ -16,7 +16,7 @@ const token = () => randomBytes(32).toString('base64url');
 const id = () => randomBytes(16).toString('base64url');
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 function invitation(): string { return [...randomBytes(8)].map(byte => alphabet[byte & 31]).join(''); }
-interface Grant { source: string; expires: number }
+interface Grant { source: string; sessionKey: string; expires: number }
 interface Member { id: string; role: Role; hash: string }
 interface Room {
   id: string; source: string; host: Member; guest: Member | null; state: RoomView['state'];
@@ -48,18 +48,18 @@ export class RoomStore {
   private notify(room: Room, kind: RoomNotice['kind'], reason?: string): void {
     for (const listener of this.listeners) listener({ roomId: room.id, kind, reason });
   }
-  authorize(source: string) {
+  authorize(source: string, sessionKey: string) {
     this.sweep();
     if (this.grants.size >= ROOM_LIMITS.grants ||
       [...this.grants.values()].filter(g => g.source === source).length >= ROOM_LIMITS.grantsPerSource) throw new RoomError('capacity', 503);
     const credential = token();
-    this.grants.set(hashSecret(credential), { source, expires: this.now() + ROOM_LIMITS.grantMs });
+    this.grants.set(hashSecret(credential), { source, sessionKey, expires: this.now() + ROOM_LIMITS.grantMs });
     return { capability: credential, expiresInMs: ROOM_LIMITS.grantMs };
   }
-  create(credential: string, source: string) {
+  create(credential: string, source: string, sessionKey: string) {
     this.sweep();
     const hash = hashSecret(credential), grant = this.grants.get(hash);
-    if (!grant || grant.source !== source) throw new RoomError('invalid_capability', 401);
+    if (!grant || grant.sessionKey !== sessionKey) throw new RoomError('invalid_capability', 401);
     if (this.rooms.size >= ROOM_LIMITS.rooms ||
       [...this.rooms.values()].filter(r => r.source === source).length >= ROOM_LIMITS.roomsPerSource) throw new RoomError('capacity', 503);
     const now = this.now(), capability = token(), roomId = id();

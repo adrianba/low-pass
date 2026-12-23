@@ -100,7 +100,7 @@ for (const denied of [null, 'host', 'guest'] as const)
 test(`native radio carries audible push-to-talk and reconnects (${denied ?? 'neither'} microphone denied)`, async ({ playwright }, info) => {
   const server = await roomService();
   const store = server.service.rooms!.store;
-  const host = store.create(store.authorize('radio-host').capability, 'radio-host');
+  const host = store.create(store.authorize('radio-host', 'radio-host').capability, 'radio-host', 'radio-host');
   const guest = store.join(host.invitation.replace('-', ''));
   store.admit(host.capability, guest.room.participantId, true);
   const browser = await playwright.chromium.launch({ channel: info.project.name === 'edge' ? 'msedge' : 'chromium', args: mediaArgs });

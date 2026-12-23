@@ -29,7 +29,7 @@ const env = () => ({ LOW_PASS_STATIC_ROOT: staticRoot, LOW_PASS_MULTIPLAYER_ENAB
   LOW_PASS_OIDC_CLIENT_SECRET_FILE: oidcSecretFile, LOW_PASS_HOST_ALLOWED_EMAILS: 'host@example.test',
   LOW_PASS_TURN_URLS: urls.join(','), LOW_PASS_TURN_SECRET_FILE: turnFile });
 function members(store: RoomStore) {
-  const host = store.create(store.authorize('source').capability, 'source');
+  const host = store.create(store.authorize('source', 'source').capability, 'source', 'source');
   const guest = store.join(host.invitation.replace('-', ''));
   return { host, guest, admit: () => store.admit(host.capability, guest.room.participantId, true) };
 }

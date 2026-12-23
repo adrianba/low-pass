@@ -84,12 +84,7 @@ export class RoomApi {
       if (request.path === '/api/multiplayer/host-authorizations') {
         this.limits.take('host-global', 60); this.limits.take(`host:${source}`, 5);
         if (!emptyRequest.safeParse(data).success) throw new RoomError('invalid_request', 400);
-        try { this.authentication.authenticate(request); }
-        catch (error) {
-          if (!(error instanceof HostAuthenticationError)) throw error;
-          throw new RoomError(error.code, error.code === 'unauthenticated' ? 401 : 503);
-        }
-        response.status(201).json(this.store.authorize(source)); return;
+        response.status(201).json(this.store.authorize(source, this.authentication.authenticate(request))); return;
       }
       if (request.path === '/api/multiplayer/join') {
         this.limits.take('join-global', 120); this.limits.take(`join:${source}`, 10);
@@ -117,7 +112,7 @@ export class RoomApi {
         response.json(this.turn.issue(credential));
       } else if (request.path === '/api/multiplayer/rooms') {
         this.limits.take(`create:${source}`, 4, 10 * 60_000);
-        response.status(201).json(this.store.create(credential, source));
+        response.status(201).json(this.store.create(credential, source, this.authentication.authenticate(request)));
       } else if (request.path === '/api/multiplayer/room/status') {
         response.json({ room: this.store.status(credential) });
       } else if (request.path === '/api/multiplayer/room/invitation') {
@@ -126,6 +121,9 @@ export class RoomApi {
         this.store.leave(credential); response.status(204).end();
       }
     } catch (error) {
+      if (error instanceof HostAuthenticationError) {
+        response.status(error.code === 'unauthenticated' ? 401 : 503).json({ error: error.code }); return;
+      }
       if (!(error instanceof RoomError)) { next(error); return; }
       if (error.status === 429) response.set('Retry-After', '60');
       if (error.code === 'turn_clock_error') response.set('Retry-After', String(Math.ceil(TURN_LIMITS.recoveryMs / 1000)));

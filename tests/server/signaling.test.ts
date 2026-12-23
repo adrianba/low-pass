@@ -36,7 +36,7 @@ async function setup() {
   const clients: WebSocket[] = [];
   resources.push({ app, signal, clients });
   const url = `ws://127.0.0.1:${await app.listen()}/signal`, store = app.rooms!.store;
-  const host = store.create(store.authorize('host').capability, 'host');
+  const host = store.create(store.authorize('host', 'host').capability, 'host', 'host');
   const guest = store.join(host.invitation.replace('-', ''));
   async function connect(credential?: string) {
     const ws = new WebSocket(url, { origin, headers: { 'X-Forwarded-For': '203.0.113.10' } });
@@ -214,7 +214,7 @@ describe('authenticated room-scoped WebSocket signaling', () => {
 
   it('isolates rooms and rejects malformed, binary and revoked authentication messages', async () => {
     const state = await setup();
-    const otherHost = state.store.create(state.store.authorize('other').capability, 'other');
+    const otherHost = state.store.create(state.store.authorize('other', 'other').capability, 'other', 'other');
     const otherGuest = state.store.join(otherHost.invitation.replace('-', ''));
     state.store.admit(otherHost.capability, otherGuest.room.participantId, true);
     state.store.admit(state.host.capability, state.guest.room.participantId, true);

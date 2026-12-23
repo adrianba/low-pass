@@ -57,6 +57,8 @@ describe('typed private room client', () => {
     expect(request.mock.calls[0]![1]).toMatchObject({ body: '{}',
       credentials: 'same-origin', redirect: 'error', cache: 'no-store' });
     expect(request.mock.calls[1]![1]?.headers).toHaveProperty('Authorization', `Bearer ${credential}`);
+    expect(request.mock.calls[1]![1]?.credentials).toBe('same-origin');
+    expect(request.mock.calls[2]![1]?.credentials).toBe('omit');
     expect(request.mock.calls[2]![1]?.body).toBe('{"invitation":"ABCDEFGH"}');
     expect(request.mock.calls[3]![1]?.keepalive).toBe(true);
   });

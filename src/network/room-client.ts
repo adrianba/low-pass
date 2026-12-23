@@ -122,7 +122,7 @@ export class RoomClient {
     return this.send('host-authorizations', hostAuthorization, {}, undefined, undefined, 'same-origin');
   }
   async create(credential: string) {
-    try { return await this.send('rooms', createdRoom, {}, credential); }
+    try { return await this.send('rooms', createdRoom, {}, credential, undefined, 'same-origin'); }
     catch (error) {
       if (error instanceof RoomClientError && ['network', 'timeout', 'invalid_response', 'service_error'].includes(error.code)) {
         throw new RoomClientError('creation_unknown');

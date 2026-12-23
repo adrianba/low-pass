@@ -13,6 +13,7 @@ import { invitationRequest, roomView } from '../../shared/protocol/rooms.js';
 import { assetFixture } from './fixtures.js';
 import { authenticateHost, completeHostLogin, TestOidcProvider } from '../helpers/oidc-provider.js';
 import { HOST_SESSION_TTL_MS } from '../../server/host-auth.js';
+import { RoomClient } from '../../src/network/room-client.js';
 
 const clientSecret = 'private-test-oidc-client-secret-for-local-tests';
 const clientId = '00000000-0000-4000-8000-000000000000';
@@ -60,7 +61,7 @@ async function start(settings: NodeJS.ProcessEnv = env()) {
   return { origin, post, service, warnings };
 }
 function host(store: RoomStore, address = source) {
-  return store.create(store.authorize(address).capability, address);
+  return store.create(store.authorize(address, address).capability, address, address);
 }
 const code = (value: string) => invitationRequest.parse({ invitation: value }).invitation;
 
@@ -80,12 +81,12 @@ describe('explicit proxy trust', () => {
 });
 
 describe('bounded private room state', () => {
-  it('requires a one-use source-bound host grant and admits exactly one guest with separate capabilities', () => {
+  it('requires a one-use session-bound host grant and admits exactly one guest with separate capabilities', () => {
     const store = new RoomStore(() => 0);
-    const grant = store.authorize(source);
-    expect(() => store.create(grant.capability, 'other')).toThrow('invalid_capability');
-    const room = store.create(grant.capability, source);
-    expect(() => store.create(grant.capability, source)).toThrow('invalid_capability');
+    const grant = store.authorize(source, 'host-session');
+    expect(() => store.create(grant.capability, source, 'other-session')).toThrow('invalid_capability');
+    const room = store.create(grant.capability, 'other-source', 'host-session');
+    expect(() => store.create(grant.capability, source, 'host-session')).toThrow('invalid_capability');
     const guest = store.join(code(room.invitation));
     expect(new Set([grant.capability, room.capability, guest.capability, room.invitation]).size).toBe(4);
     expect(() => store.join(code(room.invitation))).toThrow('room_full');
@@ -117,8 +118,8 @@ describe('bounded private room state', () => {
 
   it('expires grants, pending admissions, invitations and abandoned rooms with bounded capacity', () => {
     let now = 0;
-    const store = new RoomStore(() => now), grant = store.authorize(source);
-    now = ROOM_LIMITS.grantMs; expect(() => store.create(grant.capability, source)).toThrow('invalid_capability');
+    const store = new RoomStore(() => now), grant = store.authorize(source, source);
+    now = ROOM_LIMITS.grantMs; expect(() => store.create(grant.capability, source, source)).toThrow('invalid_capability');
     const first = host(store), guest = store.join(code(first.invitation));
     now += ROOM_LIMITS.pendingMs;
     expect(() => store.status(guest.capability)).toThrow('admission_expired');
@@ -131,8 +132,8 @@ describe('bounded private room state', () => {
     expect(() => host(store, 'overflow')).toThrow('capacity');
     store.close();
     const grantStore = new RoomStore(() => 0);
-    for (let i = 0; i < ROOM_LIMITS.grants; i++) grantStore.authorize(`source-${i}`);
-    expect(() => grantStore.authorize('overflow')).toThrow('capacity');
+    for (let i = 0; i < ROOM_LIMITS.grants; i++) grantStore.authorize(`source-${i}`, source);
+    expect(() => grantStore.authorize('overflow', source)).toThrow('capacity');
     grantStore.close();
   });
 
@@ -148,6 +149,20 @@ describe('bounded private room state', () => {
 });
 
 describe('real private room HTTP boundary', () => {
+  it('creates a room for the signed-in host when the trusted proxy reports a changed client address', async () => {
+    const { origin } = await start();
+    const cookie = await authenticateHost(origin, oidcProvider);
+    const client = new RoomClient((input, init) => {
+      const path = String(input), headers = new Headers(init?.headers);
+      headers.set('Origin', 'https://low-pass.example');
+      headers.set('X-Forwarded-For', `${path.endsWith('/rooms') ? '203.0.113.11' : source},173.245.48.5`);
+      if (init?.credentials === 'same-origin') headers.set('Cookie', `${cookie.name}=${cookie.value}`);
+      return fetch(origin + path, { ...init, headers });
+    });
+    const grant = await client.authorize();
+    await expect(client.create(grant.capability)).resolves.toMatchObject({ room: { role: 'host', state: 'waiting' } });
+  });
+
   it('rejects wrong OAuth state and consumes each callback transaction once', async () => {
     const { origin } = await start();
     const rejected = await completeHostLogin(origin, oidcProvider, 'wrong-state');
@@ -220,7 +235,10 @@ describe('real private room HTTP boundary', () => {
     const authorization = await post('host-authorizations', {}, undefined, {}, cookie);
     expect(authorization.status).toBe(201);
     const grant = await authorization.json();
-    const created = await post('rooms', {}, grant.capability);
+    expect(await (await post('rooms', {}, grant.capability)).json()).toEqual({ error: 'unauthenticated' });
+    const otherSession = await authenticateHost(origin, oidcProvider);
+    expect(await (await post('rooms', {}, grant.capability, {}, otherSession)).json()).toEqual({ error: 'invalid_capability' });
+    const created = await post('rooms', {}, grant.capability, {}, cookie);
     expect(created.status).toBe(201); expect(created.headers.get('cache-control')).toBe('no-store');
     const host = await created.json();
     expect(roomView.parse(host.room).role).toBe('host');
@@ -258,7 +276,7 @@ describe('real private room HTTP boundary', () => {
     const other = await post('host-authorizations', {}, undefined, { 'X-Forwarded-For': '203.0.113.11,173.245.48.5' }, cookie);
     expect(other.status).toBe(201);
     const auth = await other.json();
-    expect((await post('rooms', {}, auth.capability)).status).toBe(401);
+    expect(await (await post('rooms', {}, auth.capability)).json()).toEqual({ error: 'unauthenticated' });
   });
 
   it('keeps solo healthy with invalid optional configuration and an untrusted immediate proxy', async () => {

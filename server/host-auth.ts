@@ -110,8 +110,8 @@ export class HostAuthentication {
     return { key, value, session };
   }
 
-  authenticate(request: Request): { email: string } {
-    return { email: this.session(request).session.email };
+  authenticate(request: Request): string {
+    return this.session(request).key;
   }
 
   private cookie(name: string, value: string, maxAge: number): string {

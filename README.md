@@ -228,8 +228,8 @@ in URLs; member operations use `Authorization: Bearer <capability>`.
 
 | Endpoint under `/api/multiplayer/` | Purpose |
 | --- | --- |
-| `host-authorizations` | Require an authenticated allow-listed host session; issue a one-use, source-bound grant |
-| `rooms` | Consume that grant; create a room, host capability and separate `ABCD-EFGH` invitation |
+| `host-authorizations` | Require an authenticated allow-listed host session; issue a one-use grant bound to that session, not the client IP |
+| `rooms` | Require the same signed-in session and consume its grant; create a room, host capability and separate `ABCD-EFGH` invitation |
 | `join` | Atomically reserve the guest slot using an invitation; issue a distinct guest capability |
 | `room/status` | Read the caller's own room and server-assigned role |
 | `room/admission` | Host approves or denies the identified pending guest |

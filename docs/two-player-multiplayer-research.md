@@ -15,6 +15,8 @@ unauthenticated, and hosting codes are removed. The client secret is a private
 file, empty allow-lists disable multiplayer, and host sessions refresh during an
 open room or active game. See the README for current configuration and the
 operator gates for real Entra validation and Ansible deployment.
+One-use room creation grants are bound to the signed-in session, not the
+client IP; the source-bound grants below describe the earlier design.
 
 **Current acceptance status:** the private, local-only application preview now
 connects room admission, native peers, host-authoritative courses and scoring,

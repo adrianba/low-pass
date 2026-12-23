@@ -19,7 +19,7 @@ test.beforeAll(async () => {
 async function pair(browser: Browser) {
   const server = await roomService();
   const store = server.service.rooms!.store;
-  const host = store.create(store.authorize('fixture-host').capability, 'fixture-host');
+  const host = store.create(store.authorize('fixture-host', 'fixture-host').capability, 'fixture-host', 'fixture-host');
   const guest = store.join(host.invitation.replace('-', ''));
   store.admit(host.capability, guest.room.participantId, true);
   const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
